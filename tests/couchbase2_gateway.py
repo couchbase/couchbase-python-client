@@ -31,7 +31,9 @@ import subprocess  # nosec
 import threading
 import time
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import (Callable,
+                             Iterator,
+                             Sequence)
 from concurrent import futures
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -39,6 +41,7 @@ from typing import Any, cast
 
 import grpc
 from google.protobuf import any_pb2
+from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 from google.rpc import error_details_pb2, status_pb2
 
@@ -610,7 +613,8 @@ def serving(gateway: FakeGateway, certificates: Certificates) -> Iterator[int]:
     check: grpc.RpcMethodHandler[Any, int] = grpc.unary_unary_rpc_method_handler(
         gateway.Check,
         request_deserializer=HealthCheckRequest.FromString,
-        response_serializer=lambda status: HealthCheckResponse(status=status).SerializeToString())
+        response_serializer=lambda status: cast(Callable[..., Message], HealthCheckResponse)(
+            status=status).SerializeToString())
     server.add_generic_rpc_handlers((grpc.method_handlers_generic_handler('grpc.health.v1.Health',
                                                                           {'Check': check}),))
     credentials = grpc.ssl_server_credentials([(certificates.key.read_bytes(),

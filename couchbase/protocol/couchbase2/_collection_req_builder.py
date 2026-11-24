@@ -29,7 +29,8 @@ from datetime import timedelta
 from typing import (TYPE_CHECKING,
                     Any,
                     TypeAlias,
-                    TypeVar)
+                    TypeVar,
+                    cast)
 
 from google.protobuf.message import Message
 
@@ -486,11 +487,13 @@ class CollectionRequestBuilder:
         return final_args
 
     def _keyed(self, message_type: type[_M], key: str, **fields: Any) -> _M:
-        return message_type(bucket_name=self._keyspace['bucket_name'],
-                            scope_name=self._keyspace['scope_name'],
-                            collection_name=self._keyspace['collection_name'],
-                            key=key,
-                            **fields)
+        # The stubs give the base Message no keyword constructor; every generated request has one.
+        make = cast(Callable[..., _M], message_type)
+        return make(bucket_name=self._keyspace['bucket_name'],
+                    scope_name=self._keyspace['scope_name'],
+                    collection_name=self._keyspace['collection_name'],
+                    key=key,
+                    **fields)
 
     def _durability(self,
                     message: _Durable,
