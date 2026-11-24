@@ -73,7 +73,7 @@ repos:
         additional_dependencies:
           - types-requests~=2.32
           - types-grpcio~=1.84
-          - types-protobuf
+          - types-protobuf==7.35.1.20261122
           - googleapis-common-protos
           - certifi
           - pytest~=8.3.5
