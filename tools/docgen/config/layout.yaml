@@ -438,6 +438,8 @@ common:
           - BooleanFieldQuery
           - BooleanQuery
           - ConjunctionQuery
+          - CustomFilterQuery
+          - CustomScoreQuery
           - DateRangeQuery
           - DisjunctionQuery
           - DocIdQuery

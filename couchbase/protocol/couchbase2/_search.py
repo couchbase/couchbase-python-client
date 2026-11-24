@@ -68,6 +68,8 @@ from couchbase.common.search import (DateFacet,
 from couchbase.common.search_queries import (BooleanFieldQuery,
                                              BooleanQuery,
                                              ConjunctionQuery,
+                                             CustomFilterQuery,
+                                             CustomScoreQuery,
                                              DateRangeQuery,
                                              DisjunctionQuery,
                                              DocIdQuery,
@@ -166,6 +168,8 @@ _FLOAT32_BOUND = 'the gateway carries a bound as a 32-bit float, which cannot ho
 # Checked in order and the first that applies is reported, so a class's gaps come before its base's.
 UNSENDABLE: tuple[Gap, ...] = (
     Gap(RawQuery, None, 'a raw query is JSON, and the gateway takes a query only as its fields'),
+    Gap(CustomScoreQuery, None, 'the gateway has no custom script queries'),
+    Gap(CustomFilterQuery, None, 'the gateway has no custom script queries'),
     Gap(MatchAllQuery, 'boost', "the gateway's match-all query has no boost", _set('boost')),
     Gap(MatchNoneQuery, 'boost', "the gateway's match-none query has no boost", _set('boost')),
     Gap(NumericRangeQuery, 'min', _FLOAT32_BOUND, lambda q: _inexact(q.min)),

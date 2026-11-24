@@ -48,7 +48,9 @@ from typing import cast
 import pytest
 
 import couchbase.search as search
-from couchbase.exceptions import InvalidArgumentException, QueryIndexNotFoundException
+from couchbase.exceptions import (FeatureUnavailableException,
+                                  InvalidArgumentException,
+                                  QueryIndexNotFoundException)
 from couchbase.mutation_state import MutationState
 from couchbase.options import SearchOptions
 from couchbase.result import SearchResult
@@ -71,6 +73,7 @@ from tests.environments.twisted_environment import (CollectionStrategy,
                                                     teardown_twisted_environment)
 from tests.environments.twisted_search_environment import TwistedSearchEnvironment
 from tests.manifest import validate_test_manifest
+from tests.search_custom_scripts import disable_custom_script_queries, enable_custom_script_queries
 from tests.test_features import (EnvironmentFeatures,
                                  ServerFeatures,
                                  TestProtocol)
@@ -220,6 +223,12 @@ class SearchTestSuite(SuiteRequirements):
         'test_cluster_sort_id',
         'test_cluster_sort_score',
         'test_cluster_sort_str',
+        'test_search_custom_filter_query',
+        'test_search_custom_query_feature_unavailable',
+        'test_search_custom_query_in_compound_query',
+        'test_search_custom_query_script_error',
+        'test_search_custom_score_query',
+        'test_search_custom_score_query_reads_fields',
         'test_search_include_locations',
         'test_search_match_operator',
         'test_search_match_operator_fail',
@@ -231,6 +240,16 @@ class SearchTestSuite(SuiteRequirements):
     def check_disable_scoring_supported(self, cb_env: TwistedTestEnvironment) -> None:
         EnvironmentFeatures.check_if_feature_supported(ServerFeatures.SearchDisableScoring,
                                                        cb_env.server_context)
+
+    @pytest.fixture(scope='class')
+    def custom_script_queries(self, cb_env: TwistedTestEnvironment) -> Generator[None, None, None]:
+        # Off by default and cluster-wide, so it goes back off unless it was on before.
+        EnvironmentFeatures.check_if_feature_supported(ServerFeatures.SearchCustomScriptQueries,
+                                                       cb_env.server_context)
+        changed = enable_custom_script_queries(cb_env.config)
+        yield
+        if changed:
+            disable_custom_script_queries(cb_env.config)
 
     def test_bad_search_query(self, cb_env: TwistedTestEnvironment) -> None:
         # The call is inside the raises block on purpose: sync and acouchbase raise on
@@ -651,6 +670,72 @@ class SearchTestSuite(SuiteRequirements):
         for row in rows[1:]:
             assert score >= row.score
             score = row.score
+
+    @pytest.mark.usefixtures('custom_script_queries')
+    def test_search_custom_filter_query(self, cb_env: TwistedTestEnvironment) -> None:
+        idx = TwistedSearchEnvironment.index_name(SearchTestSuite.COLLECTION_STRATEGY)
+        source = """
+            function f(doc, params) {
+              const rating = (doc.fields || {}).rating;
+              return rating !== undefined && rating >= params.limits.min_rating;
+            }"""
+        # The limit is past every matching doc, so the filtered rows must be exactly the unfiltered ones it keeps.
+        opts = SearchOptions(limit=1000, fields=['rating'])
+        res = run_in_reactor_thread(cb_env.cluster.search_query, idx, search.TermQuery('auto'), opts)
+        rows = TwistedSearchEnvironment.assert_rows_at_least(res, 1)
+        expected = {row.id for row in rows if row.fields.get('rating', 0) >= 6}
+        q = search.CustomFilterQuery(search.TermQuery('auto'), source,
+                                     fields='rating', parameters={'limits': {'min_rating': 6}})
+        res = run_in_reactor_thread(cb_env.cluster.search_query, idx, q, opts)
+        rows = TwistedSearchEnvironment.assert_rows_exact(res, len(expected))
+        assert {row.id for row in rows} == expected
+
+    # The core checks for the udfQuery capability before sending.  couchbase2 cannot send these at all.
+    @pytest.mark.unsupported_protocol(TestProtocol.COUCHBASE2)
+    def test_search_custom_query_feature_unavailable(self, cb_env: TwistedTestEnvironment) -> None:
+        EnvironmentFeatures.check_if_feature_not_supported(ServerFeatures.SearchCustomScriptQueries,
+                                                           cb_env.server_context)
+        idx = TwistedSearchEnvironment.index_name(SearchTestSuite.COLLECTION_STRATEGY)
+        q = search.ConjunctionQuery(
+            search.CustomScoreQuery(search.TermQuery('auto'), 'function f(doc, params) { return 1; }'))
+        with pytest.raises(FeatureUnavailableException):
+            res = run_in_reactor_thread(cb_env.cluster.search_query, idx, q, limit=10)
+            TwistedSearchEnvironment.assert_rows_exact(res, 0)
+
+    @pytest.mark.usefixtures('custom_script_queries')
+    def test_search_custom_query_in_compound_query(self, cb_env: TwistedTestEnvironment) -> None:
+        idx = TwistedSearchEnvironment.index_name(SearchTestSuite.COLLECTION_STRATEGY)
+        reject = search.CustomFilterQuery(search.TermQuery('auto'), 'function f(doc, params) { return false; }')
+        res = run_in_reactor_thread(cb_env.cluster.search_query, idx, search.BooleanQuery(
+            must=search.ConjunctionQuery(reject)), limit=10)
+        TwistedSearchEnvironment.assert_rows_exact(res, 0)
+
+    @pytest.mark.usefixtures('custom_script_queries')
+    def test_search_custom_query_script_error(self, cb_env: TwistedTestEnvironment) -> None:
+        idx = TwistedSearchEnvironment.index_name(SearchTestSuite.COLLECTION_STRATEGY)
+        q = search.CustomScoreQuery(search.TermQuery('auto'), 'function f(doc, params) { return (; }')
+        # The Search service answers a script it cannot compile with a 400.
+        with pytest.raises(InvalidArgumentException):
+            res = run_in_reactor_thread(cb_env.cluster.search_query, idx, q, limit=10)
+            TwistedSearchEnvironment.assert_rows_exact(res, 0)
+
+    @pytest.mark.usefixtures('custom_script_queries')
+    def test_search_custom_score_query(self, cb_env: TwistedTestEnvironment) -> None:
+        idx = TwistedSearchEnvironment.index_name(SearchTestSuite.COLLECTION_STRATEGY)
+        source = 'function f(doc, params) { return params.base + params.extra[1]; }'
+        q = search.CustomScoreQuery(search.TermQuery('auto'), source, parameters={'base': 1000, 'extra': [0, 7]})
+        res = run_in_reactor_thread(cb_env.cluster.search_query, idx, q, limit=10)
+        rows = TwistedSearchEnvironment.assert_rows_at_least(res, 1)
+        assert all(row.score == 1007 for row in rows)
+
+    @pytest.mark.usefixtures('custom_script_queries')
+    def test_search_custom_score_query_reads_fields(self, cb_env: TwistedTestEnvironment) -> None:
+        idx = TwistedSearchEnvironment.index_name(SearchTestSuite.COLLECTION_STRATEGY)
+        source = 'function f(doc, params) { return (doc.fields || {}).rating === undefined ? -1 : doc.fields.rating; }'
+        q = search.CustomScoreQuery(search.TermQuery('auto'), source, fields='*')
+        res = run_in_reactor_thread(cb_env.cluster.search_query, idx, q, SearchOptions(limit=10, fields=['rating']))
+        rows = TwistedSearchEnvironment.assert_rows_at_least(res, 1)
+        assert all(row.score == row.fields['rating'] for row in rows)
 
     def test_search_include_locations(self, cb_env: TwistedTestEnvironment) -> None:
         idx = TwistedSearchEnvironment.index_name(SearchTestSuite.COLLECTION_STRATEGY)

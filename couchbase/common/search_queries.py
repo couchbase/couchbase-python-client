@@ -27,6 +27,8 @@ __all__ = [
     'BooleanQuery',
     'CompoundQueryType',
     'ConjunctionQuery',
+    'CustomFilterQuery',
+    'CustomScoreQuery',
     'DateRangeQuery',
     'DisjunctionQuery',
     'DocIdQuery',
@@ -51,7 +53,10 @@ __all__ = [
 ]
 
 import builtins
-from collections.abc import Callable, Sequence
+import math
+from collections.abc import (Callable,
+                             Mapping,
+                             Sequence)
 from typing import Any, TypeVar
 
 from couchbase.common._supportability import Supportability
@@ -104,7 +109,9 @@ def _prefix_length() -> _OptionalField[int]:
         """)
 
 
+# ==========================================================================================
 # Query Types
+# ==========================================================================================
 
 
 class SearchQuery:
@@ -166,7 +173,9 @@ class SearchQuery:
         return self.__repr__()
 
 
+# ==========================================================================================
 # Single Term Queries
+# ==========================================================================================
 
 
 class TermQuery(SearchQuery):
@@ -959,7 +968,9 @@ class BooleanFieldQuery(SearchQuery):
         self._bool = value
 
 
+# ==========================================================================================
 # Geo Queries
+# ==========================================================================================
 
 
 class GeoDistanceQuery(SearchQuery):
@@ -1274,7 +1285,9 @@ class GeoPolygonQuery(SearchQuery):
         self._polygon_points = None if value is None else [_point(p) for p in value]
 
 
+# ==========================================================================================
 # Range Queries
+# ==========================================================================================
 
 
 def _no_bounds(names: tuple[str, str]) -> ValueError:
@@ -1798,7 +1811,9 @@ class TermRangeQuery(SearchQuery):
         self._inclusive_max = value
 
 
+# ==========================================================================================
 # Compound Queries
+# ==========================================================================================
 
 def _children(queries: tuple[SearchQuery | list[SearchQuery], ...]) -> list[SearchQuery]:
     if len(queries) == 1 and isinstance(queries[0], list):
@@ -2130,7 +2145,9 @@ def _clause(value: CompoundQueryType | None, reqtype: type[_Compound]) -> _Compo
     return reqtype(*sub_query)
 
 
+# ==========================================================================================
 # Special Queries
+# ==========================================================================================
 
 class RawQuery(SearchQuery):
     """A query given as its JSON, for parameters or query types the other classes do not cover.
@@ -2184,6 +2201,187 @@ class MatchNoneQuery(SearchQuery):
     """
 
 
+# ==========================================================================================
+# Custom Script Queries
+# ==========================================================================================
+
+def _fields_list(fields: str | Sequence[str] | None) -> list[str] | None:
+    if isinstance(fields, str):
+        return [fields]
+    if fields is not None and not isinstance(fields, Sequence):
+        raise InvalidArgumentException('fields must be a str or a sequence of str.')
+    checked = [f for f in fields or () if isinstance(f, str)]
+    if len(checked) != len(fields or ()):
+        raise InvalidArgumentException('fields must be a str or a sequence of str.')
+    return checked or None
+
+
+class _CustomScriptQuery(SearchQuery):
+    """Shared fields of :class:`CustomScoreQuery` and :class:`CustomFilterQuery`."""
+
+    _json_key = ''
+
+    def __init__(self,
+                 query: SearchQuery,
+                 source: str,
+                 *,
+                 fields: str | Sequence[str] | None = None,
+                 parameters: Mapping[str, Any] | None = None) -> None:
+        super().__init__()
+        self.query = query
+        self.source = source
+        self.fields = fields
+        self.parameters = parameters
+
+    @property
+    def query(self) -> SearchQuery:
+        """The query whose results are passed through the function."""
+        return self._query
+
+    @query.setter
+    def query(self, value: SearchQuery) -> None:
+        self._query = value
+
+    @property
+    def source(self) -> str:
+        """The JavaScript function, as source text."""
+        return self._source
+
+    @source.setter
+    def source(self, value: str) -> None:
+        self._source = value
+
+    @property
+    def fields(self) -> list[str] | None:
+        """The document fields made available to the function, or None if not set.
+
+        ``'*'`` makes every field available. A single str is taken as a list of one, and an empty
+        sequence is the same as None.
+        """
+        return self._fields
+
+    @fields.setter
+    def fields(self, value: str | Sequence[str] | None) -> None:
+        self._fields = _fields_list(value)
+
+    @property
+    def parameters(self) -> dict[str, Any] | None:
+        """Parameters made available to the function, or None if not set.
+
+        The mapping is copied when set, one level deep. Its values can be any JSON value, nested to
+        any depth, and are checked when the query is encoded. An empty mapping is the same as None.
+        """
+        return self._parameters
+
+    @parameters.setter
+    def parameters(self, value: Mapping[str, Any] | None) -> None:
+        if value is None:
+            self._parameters = None
+            return
+        if not isinstance(value, Mapping):
+            raise InvalidArgumentException(f'parameters must be a Mapping, not {type(value).__name__}.')
+        for k in value:
+            if not isinstance(k, str):
+                raise InvalidArgumentException(f'parameters: key {k!r} is not a str.')
+        self._parameters = dict(value) or None
+
+    def validate(self) -> None:
+        """Check that :attr:`query` is a search query, :attr:`source` is set and :attr:`boost` is not.
+
+        Raises:
+            :class:`~couchbase.exceptions.InvalidArgumentException`: If any of them is not.
+        """
+        super().validate()
+        name = type(self).__name__
+        if not isinstance(self.query, SearchQuery):
+            raise InvalidArgumentException(f'{name} query must be a SearchQuery, not {type(self.query).__name__}.')
+        if not isinstance(self.source, str) or not self.source:
+            raise InvalidArgumentException(f'{name} source must be a non-empty str.')
+        if self.boost is not None:
+            raise InvalidArgumentException(f'{name} does not support boost.')
+
+
+class CustomScoreQuery(_CustomScriptQuery):
+    """A query whose hits are scored by a user-defined JavaScript function.
+
+    The function takes the hit and :attr:`parameters`, and returns the hit's new score. It sees only the
+    document fields named in :attr:`fields`. The query cannot take a boost.
+
+    Custom script queries need Couchbase Server 8.5 or later, with ``customScriptQueriesEnabled`` turned
+    on in the Search service's settings. On an older server the request raises
+    :class:`~couchbase.exceptions.FeatureUnavailableException`.
+
+    Args:
+        query (:class:`~couchbase.search.SearchQuery`): The query whose hits the function scores.
+        source (str): The JavaScript function, as source text.
+        fields (str | Sequence[str], optional): The document fields the function can read. ``'*'`` is all of them.
+        parameters (Mapping[str, Any], optional): Parameters passed to the function. Values can be any JSON value.
+
+    Examples:
+        Scoring hotels by distance and price::
+
+            from couchbase.search import CustomScoreQuery, MatchQuery, SearchRequest
+
+            # ... other code ...
+
+            source = '''
+            function hotel_score(doc, params) {
+              const f = doc.fields || {};
+              const price = (f.price !== undefined) ? f.price : 9999;
+              return doc.score * (1.0 + params.weight / (1.0 + price / 200.0));
+            }
+            '''
+            query = CustomScoreQuery(MatchQuery('pool', field='description'), source,
+                                     fields='price', parameters={'weight': 2.0})
+            search_res = scope.search(scope_index_name, SearchRequest.create(query))
+            for r in search_res.rows():
+                print(f'Found search result: {r}')
+    """
+
+    _json_key = 'custom_score'
+
+
+class CustomFilterQuery(_CustomScriptQuery):
+    """A query whose hits are kept only if a user-defined JavaScript function returns true for them.
+
+    The function takes the hit and :attr:`parameters`, and returns a boolean. It sees only the document
+    fields named in :attr:`fields`. The query cannot take a boost.
+
+    Custom script queries need Couchbase Server 8.5 or later, with ``customScriptQueriesEnabled`` turned
+    on in the Search service's settings. On an older server the request raises
+    :class:`~couchbase.exceptions.FeatureUnavailableException`.
+
+    Args:
+        query (:class:`~couchbase.search.SearchQuery`): The query whose hits the function filters.
+        source (str): The JavaScript function, as source text.
+        fields (str | Sequence[str], optional): The document fields the function can read. ``'*'`` is all of them.
+        parameters (Mapping[str, Any], optional): Parameters passed to the function. Values can be any JSON value.
+
+    Examples:
+        Keeping hotels within a budget::
+
+            from couchbase.search import CustomFilterQuery, MatchQuery, SearchRequest
+
+            # ... other code ...
+
+            source = '''
+            function hotel_filter(doc, params) {
+              const price = (doc.fields || {}).price;
+              return price !== undefined && price * params.nights <= params.budget;
+            }
+            '''
+            query = CustomFilterQuery(MatchQuery('pool', field='description'),
+                                      source,
+                                      fields=['price'],
+                                      parameters={'nights': 3, 'budget': 600})
+            search_res = scope.search(scope_index_name, SearchRequest.create(query))
+            for r in search_res.rows():
+                print(f'Found search result: {r}')
+    """
+
+    _json_key = 'custom_filter'
+
+
 # The JSON encoding. Each function returns the query's own fields under the Search service's names,
 # leaving out a field that is not set; `_encode` adds `boost` and the `set_prop` keys to every one.
 
@@ -2214,6 +2412,55 @@ def _encode_boolean(q: BooleanQuery, validate: bool) -> _Body:
                 should=None if q.should is None else _encode(q.should, validate))
 
 
+class _BadParameter(Exception):
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        self.path: list[str] = []
+
+
+def _json_value(value: Any, active: set[int]) -> JSONType:
+    # Copies a parameters value as plain JSON types; the path to a bad value is built on the way out.
+    if value is None or isinstance(value, (str, int)):
+        return value
+    if isinstance(value, float):
+        if math.isfinite(value):
+            return value
+        raise _BadParameter(f'{value!r} is not a valid JSON value')
+    if not isinstance(value, (Mapping, list, tuple)):
+        raise _BadParameter(f'{type(value).__name__} is not a JSON type')
+    if id(value) in active:
+        raise _BadParameter('circular reference')
+    active.add(id(value))
+    out = _json_container(value, active)
+    active.discard(id(value))
+    return out
+
+
+def _json_container(value: Mapping[Any, Any] | list[Any] | tuple[Any, ...], active: set[int]) -> JSONType:
+    is_object = isinstance(value, Mapping)
+    out: dict[Any, JSONType] = {}
+    for k, v in (value.items() if isinstance(value, Mapping) else enumerate(value)):
+        if is_object and not isinstance(k, str):
+            raise _BadParameter(f'key {k!r} is not a str')
+        try:
+            out[k] = _json_value(v, active)
+        except _BadParameter as e:
+            e.path.append(f'[{k!r}]')
+            raise
+    return out if is_object else list(out.values())
+
+
+def _encode_custom(q: _CustomScriptQuery, validate: bool) -> _Body:
+    params: JSONType = q.parameters
+    if params is not None and validate:
+        try:
+            params = _json_value(params, set())
+        except _BadParameter as e:
+            raise InvalidArgumentException(f'parameters{"".join(reversed(e.path))}: {e.reason}.') from None
+    body = _put({'query': _encode(q.query, validate), 'source': q.source}, fields=q.fields, params=params)
+    return {q._json_key: body}
+
+
 _JSON: dict[type, Callable[[Any, bool], _Body]] = {
     SearchQuery: lambda q, v: {},
     TermQuery: lambda q, v: _put(_fuzzy(q), term=q.term, field=q.field),
@@ -2237,6 +2484,7 @@ _JSON: dict[type, Callable[[Any, bool], _Body]] = {
     BooleanQuery: _encode_boolean,
     MatchAllQuery: lambda q, v: {'match_all': None},
     MatchNoneQuery: lambda q, v: {'match_none': None},
+    _CustomScriptQuery: _encode_custom,
 }
 
 

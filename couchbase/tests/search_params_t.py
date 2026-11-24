@@ -861,6 +861,11 @@ _SHAPES: list[Any] = [
     _boosted(search.MatchAllQuery()),
     _boosted(search.MatchNoneQuery()),
     _boosted(search.RawQuery({'term': 'x'})),
+    # Neither custom script query takes a boost.
+    search.CustomScoreQuery(search.TermQuery('a'), 'function f(d, p) { return d.score; }', fields='f',
+                            parameters={'w': [1, {'x': 2.5}]}),
+    search.CustomFilterQuery(search.TermQuery('a'), 'function f(d, p) { return true; }', fields=['*'],
+                             parameters={'n': None}),
     search.SortScore(desc=True),
     search.SortID(desc=True),
     search.SortField('f', type='number', mode='min', missing='last', desc=True),
@@ -909,6 +914,9 @@ def _declared_fields(cls: type) -> set[str]:
             if name != 'encodable' and hasattr(attr, '__set__') and not name.startswith('_')}
 
 
+_UNBOOSTABLE = {('boost', search.CustomScoreQuery), ('boost', search.CustomFilterQuery)}
+
+
 class SearchQueryShapeUnitTests:
     # The query, sort and facet classes read as fields and encoded by each encoder, and the
     # defects the classes held while they stored the JSON itself.
@@ -918,7 +926,7 @@ class SearchQueryShapeUnitTests:
 
     def test_every_field_is_set_in_a_shape(self) -> None:
         unset = {(type(q).__name__, name) for q in _SHAPES for name in _declared_fields(type(q))
-                 if getattr(q, name) is None}
+                 if getattr(q, name) is None and (name, type(q)) not in _UNBOOSTABLE}
         assert unset == set()
 
     @pytest.mark.parametrize('name, encode, unsendable', _ENCODERS, ids=[e[0] for e in _ENCODERS])
@@ -1070,6 +1078,205 @@ class SearchQueryShapeUnitTests:
         for cls in _dsl_classes() | {MatchOperator, HighlightStyle, search.SearchScanConsistency}:
             is_query = issubclass(cls, search.SearchQuery)
             assert cls.__module__ == (common_queries if is_query else common_search).__name__
+
+
+_SCORE_FN = 'function f(doc, params) { return doc.score * params.w; }'
+_FILTER_FN = 'function f(doc, params) { return doc.fields.price <= params.budget; }'
+_CustomCls = type[search.CustomScoreQuery] | type[search.CustomFilterQuery]
+_CUSTOM: list[tuple[_CustomCls, str]] = [(search.CustomScoreQuery, 'custom_score'),
+                                         (search.CustomFilterQuery, 'custom_filter')]
+
+
+class _Opaque:
+    pass
+
+
+@pytest.mark.parametrize('cls, key', _CUSTOM, ids=['score', 'filter'])
+class CustomScriptQueryUnitTests:
+    # RFC-52 rev 15: the custom_score and custom_filter JSON, the field setters, and the check
+    # that parameters are JSON, made when the query is encoded.
+
+    def test_encodes_required_fields_only(self, cls: _CustomCls, key: str) -> None:
+        q = cls(search.MatchQuery('pool', field='d'), _SCORE_FN)
+        encoded = _encoded(q)
+        assert encoded == _expected_request({key: {'query': {'match': 'pool', 'field': 'd'}, 'source': _SCORE_FN}})
+        _assert_query_repr(q, encoded)
+
+    def test_encodes_every_field(self, cls: _CustomCls, key: str) -> None:
+        q = cls(search.TermQuery('a'), _FILTER_FN, fields=['price', 'city'],
+                parameters={'budget': 600, 'tiers': [1, 2.5, {'name': 'x', 'on': True, 'none': None}]})
+        encoded = _encoded(q)
+        assert encoded['query'] == {key: {'query': {'term': 'a'},
+                                          'source': _FILTER_FN,
+                                          'fields': ['price', 'city'],
+                                          'params': {'budget': 600,
+                                                     'tiers': [1, 2.5, {'name': 'x', 'on': True, 'none': None}]}}}
+        _assert_query_repr(q, encoded)
+
+    def test_keywords_and_properties_encode_the_same(self, cls: _CustomCls, key: str) -> None:
+        by_keyword = cls(search.TermQuery('a'), _SCORE_FN, fields=['f', 'g'], parameters={'w': 2})
+        by_property = cls(search.TermQuery('a'), _SCORE_FN)
+        by_property.fields = ['f', 'g']
+        by_property.parameters = {'w': 2}
+        assert by_keyword.encodable == by_property.encodable
+
+    @pytest.mark.parametrize('fields, expected', [
+        ('*', ['*']),
+        ('price', ['price']),
+        (['a', 'b'], ['a', 'b']),
+        (('a', 'b'), ['a', 'b']),
+        ([], None),
+        (None, None),
+    ])
+    def test_fields_forms(self, cls: _CustomCls, key: str, fields: Any, expected: list[str] | None) -> None:
+        q = cls(search.TermQuery('a'), _SCORE_FN, fields=fields)
+        assert q.fields == expected
+        assert _object(q.encodable)[key].get('fields') == expected
+
+    def test_fields_setter_replaces_and_clears(self, cls: _CustomCls, key: str) -> None:
+        q = cls(search.TermQuery('a'), _SCORE_FN, fields=['old'])
+        q.fields = ['a', 'b']
+        assert q.fields == ['a', 'b']
+        q.fields = '*'
+        assert q.fields == ['*']
+        q.fields = None
+        assert q.fields is None
+        assert 'fields' not in _object(q.encodable)[key]
+
+    @pytest.mark.parametrize('fields', [1, [1], ['a', None], {'a': 1}.items()])
+    def test_fields_rejects_what_is_not_str(self, cls: _CustomCls, key: str, fields: Any) -> None:
+        _rejects(cls, search.TermQuery('a'), _SCORE_FN, fields=fields)
+        _rejects(setattr, cls(search.TermQuery('a'), _SCORE_FN), 'fields', fields)
+
+    def test_empty_or_cleared_parameters_are_omitted(self, cls: _CustomCls, key: str) -> None:
+        q = cls(search.TermQuery('a'), _SCORE_FN, parameters={})
+        assert q.parameters is None
+        assert 'params' not in _object(q.encodable)[key]
+        q.parameters = {'w': 1}
+        q.parameters = None
+        assert 'params' not in _object(q.encodable)[key]
+
+    def test_parameters_are_copied_when_set_and_when_encoded(self, cls: _CustomCls, key: str) -> None:
+        given: dict[str, Any] = {'w': 1, 'nested': {'x': [1]}}
+        q = cls(search.TermQuery('a'), _SCORE_FN, parameters=given)
+        given['w'] = 2
+        assert q.parameters == {'w': 1, 'nested': {'x': [1]}}
+        encoded = _object(q.encodable)
+        given['nested']['x'].append(2)
+        assert encoded[key]['params'] == {'w': 1, 'nested': {'x': [1]}}
+
+    def test_parameters_tuples_become_lists(self, cls: _CustomCls, key: str) -> None:
+        q = cls(search.TermQuery('a'), _SCORE_FN, parameters={'t': (1, (2, 3))})
+        assert _object(q.encodable)[key]['params'] == {'t': [1, [2, 3]]}
+
+    @pytest.mark.parametrize('parameters', [[('w', 1)], 'w', 1])
+    def test_parameters_must_be_a_mapping(self, cls: _CustomCls, key: str, parameters: Any) -> None:
+        _rejects(cls, search.TermQuery('a'), _SCORE_FN, parameters=parameters)
+
+    @pytest.mark.parametrize('parameters', [{1: 'x'}, {None: 'x'}, {('a',): 'x'}])
+    def test_parameters_keys_must_be_str_when_set(self, cls: _CustomCls, key: str, parameters: Any) -> None:
+        _rejects(cls, search.TermQuery('a'), _SCORE_FN, parameters=parameters)
+        _rejects(setattr, cls(search.TermQuery('a'), _SCORE_FN), 'parameters', parameters)
+
+    @pytest.mark.parametrize('parameters, message', [
+        ({'a': {1: 'x'}}, "parameters['a']: key 1 is not a str"),
+        ({'a': [0, {None: 'x'}]}, "parameters['a'][1]: key None is not a str"),
+        ({'a': float('nan')}, "parameters['a']: nan is not a valid JSON value"),
+        ({'a': [float('inf')]}, "parameters['a'][0]: inf is not a valid JSON value"),
+        ({'a': {'b': -float('inf')}}, "parameters['a']['b']: -inf is not a valid JSON value"),
+        ({'a': {1, 2}}, "parameters['a']: set is not a JSON type"),
+        ({'a': b'x'}, "parameters['a']: bytes is not a JSON type"),
+        ({'a': timedelta(1)}, "parameters['a']: timedelta is not a JSON type"),
+        ({'a': [_Opaque()]}, "parameters['a'][0]: _Opaque is not a JSON type"),
+    ])
+    def test_parameters_values_are_checked_when_encoded(self,
+                                                        cls: _CustomCls,
+                                                        key: str,
+                                                        parameters: dict[str, Any],
+                                                        message: str) -> None:
+        q = cls(search.TermQuery('a'), _SCORE_FN, parameters=parameters)
+        with pytest.raises(InvalidArgumentException, match=re.escape(message)):
+            q.encodable
+        with pytest.raises(InvalidArgumentException, match=re.escape(message)):
+            _encoded(q)
+        # A repr does not validate, so it does not raise either.
+        repr(q)
+
+    def test_parameters_circular_reference_is_rejected(self, cls: _CustomCls, key: str) -> None:
+        loop: dict[str, Any] = {}
+        loop['self'] = loop
+        q = cls(search.TermQuery('a'), _SCORE_FN, parameters={'loop': loop})
+        with pytest.raises(InvalidArgumentException, match='circular reference'):
+            q.encodable
+
+    def test_parameters_repeated_but_not_circular_is_accepted(self, cls: _CustomCls, key: str) -> None:
+        shared = [1, 2]
+        q = cls(search.TermQuery('a'), _SCORE_FN, parameters={'a': shared, 'b': {'c': shared}})
+        assert _object(q.encodable)[key]['params'] == {'a': [1, 2], 'b': {'c': [1, 2]}}
+
+    @pytest.mark.parametrize('query, source', [
+        ('not a query', _SCORE_FN),
+        ({'term': 'a'}, _SCORE_FN),
+        (None, _SCORE_FN),
+        (search.TermQuery('a'), ''),
+        (search.TermQuery('a'), None),
+        (search.TermQuery('a'), 42),
+    ])
+    def test_query_and_source_are_required(self, cls: _CustomCls, key: str, query: Any, source: Any) -> None:
+        q = cls(query, source)
+        with pytest.raises(InvalidArgumentException):
+            q.encodable
+
+    def test_boost_is_rejected(self, cls: _CustomCls, key: str) -> None:
+        q = cls(search.TermQuery('a'), _SCORE_FN)
+        q.boost = 1.5
+        with pytest.raises(InvalidArgumentException, match='boost'):
+            q.encodable
+        build: Callable[..., Any] = cls
+        with pytest.raises(TypeError):
+            build(search.TermQuery('a'), _SCORE_FN, boost=1.5)
+
+    def test_inner_query_is_validated(self, cls: _CustomCls, key: str) -> None:
+        with pytest.raises(NoChildrenException):
+            cls(search.ConjunctionQuery(), _SCORE_FN).encodable
+
+    def test_inner_query_may_be_boosted_or_custom(self, cls: _CustomCls, key: str) -> None:
+        inner = search.CustomFilterQuery(search.TermQuery('a', boost=2.0), _FILTER_FN)
+        assert _object(cls(inner, _SCORE_FN).encodable)[key]['query'] == {
+            'custom_filter': {'query': {'term': 'a', 'boost': 2.0}, 'source': _FILTER_FN}}
+
+    def test_inside_compound_queries(self, cls: _CustomCls, key: str) -> None:
+        custom = cls(search.TermQuery('a'), _SCORE_FN)
+        body = {key: {'query': {'term': 'a'}, 'source': _SCORE_FN}}
+        assert search.ConjunctionQuery(custom).encodable == {'conjuncts': [body]}
+        assert search.DisjunctionQuery(custom).encodable == {'disjuncts': [body], 'min': 1}
+        assert search.BooleanQuery(must=custom, should=custom, must_not=custom).encodable == {
+            'must': {'conjuncts': [body]},
+            'should': {'disjuncts': [body], 'min': 1},
+            'must_not': {'disjuncts': [body], 'min': 1}}
+
+    def test_inside_compound_queries_parameters_are_checked(self, cls: _CustomCls, key: str) -> None:
+        custom = cls(search.TermQuery('a'), _SCORE_FN, parameters={'a': float('nan')})
+        with pytest.raises(InvalidArgumentException, match='nan'):
+            search.BooleanQuery(must=search.ConjunctionQuery(custom)).encodable
+
+    def test_as_vector_prefilter(self, cls: _CustomCls, key: str) -> None:
+        custom = cls(search.TermQuery('a'), _FILTER_FN, fields='price', parameters={'budget': 600})
+        request = SearchRequest.create(
+            VectorSearch.from_vector_query(VectorQuery('v', [1.0, 2.0], prefilter=custom)))
+        builder = SearchQueryBuilder.create_search_query_from_request(INDEX_NAME, request)
+        assert _encode(builder)['vector_search'][0]['filter'] == {key: {'query': {'term': 'a'},
+                                                                        'source': _FILTER_FN,
+                                                                        'fields': ['price'],
+                                                                        'params': {'budget': 600}}}
+
+    def test_cannot_be_sent_over_couchbase2(self, cls: _CustomCls, key: str) -> None:
+        q = cls(search.TermQuery('a'), _SCORE_FN)
+        assert couchbase2_search.unsendable(q) is not None
+        with pytest.raises(FeatureUnavailableException, match=cls.__name__):
+            couchbase2_search.encode_query(q)
+        with pytest.raises(FeatureUnavailableException, match=cls.__name__):
+            couchbase2_search.encode_query(search.ConjunctionQuery(search.TermQuery('b'), q))
 
 
 class VectorSearchParamsUnitTests:

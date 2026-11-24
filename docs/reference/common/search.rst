@@ -43,6 +43,8 @@ Queries
    BooleanFieldQuery
    BooleanQuery
    ConjunctionQuery
+   CustomFilterQuery
+   CustomScoreQuery
    DateRangeQuery
    DisjunctionQuery
    DocIdQuery
@@ -71,6 +73,14 @@ Queries
 
 .. autoclass:: ConjunctionQuery
    :members:
+
+.. autoclass:: CustomFilterQuery
+   :members:
+   :inherited-members:
+
+.. autoclass:: CustomScoreQuery
+   :members:
+   :inherited-members:
 
 .. autoclass:: DateRangeQuery
    :members:

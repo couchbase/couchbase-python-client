@@ -97,6 +97,7 @@ class ServerFeatures(Enum):
     SearchAnalyzeDocument = 'search_analyze_document'
     SearchGocbcoreSourceType = 'search_gocbcore_source_type'
     SearchConsistentWith = 'search_consistent_with'
+    SearchCustomScriptQueries = 'search_custom_script_queries'
     Eventing = 'eventing'
     EventingFunctionManagement = 'eventing_function_mgmt'
     RateLimiting = 'rate_limiting'
@@ -202,6 +203,7 @@ class EnvironmentFeatures:
         ServerFeatures.SearchAnalyzeDocument,
         ServerFeatures.SearchGocbcoreSourceType,
         ServerFeatures.SearchConsistentWith,
+        ServerFeatures.SearchCustomScriptQueries,
         ServerFeatures.TxnQueries,
         ServerFeatures.UserGroupManagement,
         ServerFeatures.UserManagement,
@@ -223,6 +225,8 @@ class EnvironmentFeatures:
     # their own skip category, so the two lists stay apart in a run's results.
     FEATURES_NOT_IN_PROTOCOL: dict[TestProtocol, list[ServerFeatures]] = {
         TestProtocol.COUCHBASE2: [
+            # The gateway's search protos have no custom score or custom filter query.
+            ServerFeatures.SearchCustomScriptQueries,
             # The gateway has no analytics service in the versions the SDK targets.
             ServerFeatures.Analytics,
             ServerFeatures.AnalyticsDataversePathNames,
@@ -321,6 +325,8 @@ class EnvironmentFeatures:
         ServerFeatures.ScopeSearchIndexManagement: 7.6,
         # 8.0+
         ServerFeatures.Magma128Buckets:         8.0,
+        # 8.5+
+        ServerFeatures.SearchCustomScriptQueries: 8.5,
     }
 
     # Features with patch-level minimum versions.
@@ -383,6 +389,7 @@ class EnvironmentFeatures:
         ServerFeatures.SearchAnalyzeDocument:     ServiceType.Search,
         ServerFeatures.SearchGocbcoreSourceType:  ServiceType.Search,
         ServerFeatures.SearchConsistentWith:      ServiceType.Search,
+        ServerFeatures.SearchCustomScriptQueries: ServiceType.Search,
         ServerFeatures.ScopeSearch:               ServiceType.Search,
         ServerFeatures.ScopeSearchIndexManagement: ServiceType.Search,
         # eventing service (`eventing`)

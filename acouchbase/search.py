@@ -23,6 +23,8 @@ __all__ = [
     'BooleanFieldQuery',
     'BooleanQuery',
     'ConjunctionQuery',
+    'CustomFilterQuery',
+    'CustomScoreQuery',
     'DateFacet',
     'DateRangeQuery',
     'DisjunctionQuery',
@@ -96,6 +98,8 @@ from couchbase.common.search import TermFacet  # noqa: F401
 from couchbase.common.search_queries import BooleanFieldQuery  # noqa: F401
 from couchbase.common.search_queries import BooleanQuery  # noqa: F401
 from couchbase.common.search_queries import ConjunctionQuery  # noqa: F401
+from couchbase.common.search_queries import CustomFilterQuery  # noqa: F401
+from couchbase.common.search_queries import CustomScoreQuery  # noqa: F401
 from couchbase.common.search_queries import DateRangeQuery  # noqa: F401
 from couchbase.common.search_queries import DisjunctionQuery  # noqa: F401
 from couchbase.common.search_queries import DocIdQuery  # noqa: F401

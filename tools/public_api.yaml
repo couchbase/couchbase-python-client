@@ -638,6 +638,8 @@ modules:
       - BooleanFieldQuery
       - BooleanQuery
       - ConjunctionQuery
+      - CustomFilterQuery
+      - CustomScoreQuery
       - DateFacet
       - DateRangeQuery
       - DisjunctionQuery
@@ -1606,6 +1608,8 @@ modules:
       - BooleanQuery
       - CompoundQueryType
       - ConjunctionQuery
+      - CustomFilterQuery
+      - CustomScoreQuery
       - DateRangeQuery
       - DisjunctionQuery
       - DocIdQuery
@@ -2335,6 +2339,8 @@ modules:
       - BooleanFieldQuery
       - BooleanQuery
       - ConjunctionQuery
+      - CustomFilterQuery
+      - CustomScoreQuery
       - DateFacet
       - DateRangeQuery
       - DisjunctionQuery
@@ -3101,6 +3107,8 @@ modules:
       - BooleanFieldQuery
       - BooleanQuery
       - ConjunctionQuery
+      - CustomFilterQuery
+      - CustomScoreQuery
       - DateFacet
       - DateRangeQuery
       - DisjunctionQuery

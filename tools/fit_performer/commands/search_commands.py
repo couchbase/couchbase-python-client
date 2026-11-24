@@ -28,6 +28,7 @@ from typing import (TYPE_CHECKING,
                     ParamSpec,
                     overload)
 
+from google.protobuf import json_format
 from google.protobuf import timestamp_pb2 as timestamp_pb
 from google.protobuf.message import Message
 
@@ -38,6 +39,8 @@ from couchbase.scope import Scope
 from couchbase.search import (BooleanFieldQuery,
                               BooleanQuery,
                               ConjunctionQuery,
+                              CustomFilterQuery,
+                              CustomScoreQuery,
                               DateFacet,
                               DateRangeQuery,
                               DisjunctionQuery,
@@ -842,6 +845,10 @@ class SearchQueryBuilder:
             return MatchAllQuery()
         elif query_type == 'match_none':
             return MatchNoneQuery()
+        elif query_type == 'custom_score':
+            return cls.build_custom_script_query(CustomScoreQuery, wrapped_raw_query)
+        elif query_type == 'custom_filter':
+            return cls.build_custom_script_query(CustomFilterQuery, wrapped_raw_query)
         else:
             raise NotImplementedError(f"Search query type '{query_type}' not supported")
 
@@ -972,6 +979,17 @@ class SearchQueryBuilder:
         builder = cls(TermQuery(raw_query.term), raw_query)
         builder.set_primitive_fields('field', 'fuzziness', 'prefix_length', 'boost')
         return builder.query
+
+    @classmethod
+    def build_custom_script_query(cls,
+                                  query_type: type[CustomScoreQuery] | type[CustomFilterQuery],
+                                  raw_query: search_pb.CustomScoreQuery | search_pb.CustomFilterQuery) -> SearchQuery:
+        query = query_type(cls.build_search_query(raw_query.query), raw_query.source)
+        if raw_query.fields:
+            query.fields = list(raw_query.fields)
+        if raw_query.HasField('parameters'):
+            query.parameters = json_format.MessageToDict(raw_query.parameters)
+        return query
 
     @classmethod
     def build_prefix_query(cls, raw_query: search_pb.PrefixQuery) -> SearchQuery:
