@@ -257,6 +257,7 @@ class QueryTestSuite(SuiteRequirements):
         'test_preserve_expiry',
         'test_query_cancellation',
         'test_query_error_context',
+        'test_query_http_400_invalid_argument',
         'test_query_metadata',
         'test_query_metadata_no_metrics',
         'test_query_raw_options',
@@ -335,6 +336,22 @@ class QueryTestSuite(SuiteRequirements):
         assert expiry1 is not None
         assert expiry2 is not None
         assert expiry1 == expiry2
+
+    # An unknown scan_consistency gets an unmapped HTTP 400 (code 1030).
+    @pytest.mark.asyncio
+    @pytest.mark.unsupported_protocol(TestProtocol.COUCHBASE2)
+    async def test_query_http_400_invalid_argument(self, cb_env: AsyncTestEnvironment) -> None:
+        for adhoc in (True, False):
+            with pytest.raises(InvalidArgumentException) as ex:
+                result = cb_env.cluster.query('SELECT RAW 1',
+                                              QueryOptions(adhoc=adhoc,
+                                                           raw={'scan_consistency': 'not_a_scan_consistency'}))
+                await cb_env.drain_rows(result)
+            context = ex.value.error_context
+            assert isinstance(context, QueryErrorContext)
+            assert context.response_code == 400
+            assert context.response_body is not None
+            assert '1030' in context.response_body
 
     # couchbase2 carries a GenericErrorContext on every exception.
     @pytest.mark.asyncio

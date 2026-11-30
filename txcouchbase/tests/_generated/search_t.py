@@ -50,7 +50,8 @@ import pytest
 import couchbase.search as search
 from couchbase.exceptions import (FeatureUnavailableException,
                                   InvalidArgumentException,
-                                  QueryIndexNotFoundException)
+                                  QueryIndexNotFoundException,
+                                  SearchErrorContext)
 from couchbase.mutation_state import MutationState
 from couchbase.options import SearchOptions
 from couchbase.result import SearchResult
@@ -229,6 +230,7 @@ class SearchTestSuite(SuiteRequirements):
         'test_search_custom_query_script_error',
         'test_search_custom_score_query',
         'test_search_custom_score_query_reads_fields',
+        'test_search_http_400_invalid_argument',
         'test_search_include_locations',
         'test_search_match_operator',
         'test_search_match_operator_fail',
@@ -258,6 +260,19 @@ class SearchTestSuite(SuiteRequirements):
         with pytest.raises(QueryIndexNotFoundException):
             res = run_in_reactor_thread(cb_env.cluster.search_query, 'not-an-index', search.TermQuery('auto'))
             TwistedSearchEnvironment.assert_rows_exact(res, 0)
+
+    # A should min above its clause count gets an unmapped HTTP 400.  RawQuery skips the
+    # local min check, so the request reaches the server.
+    @pytest.mark.unsupported_protocol(TestProtocol.COUCHBASE2)
+    def test_search_http_400_invalid_argument(self, cb_env: TwistedTestEnvironment) -> None:
+        idx = TwistedSearchEnvironment.index_name(SearchTestSuite.COLLECTION_STRATEGY)
+        q = search.RawQuery({'should': {'disjuncts': [{'match': 'auto'}], 'min': 2}})
+        with pytest.raises(InvalidArgumentException) as ex:
+            res = run_in_reactor_thread(cb_env.cluster.search_query, idx, q, limit=10)
+            TwistedSearchEnvironment.assert_rows_exact(res, 0)
+        context = ex.value.error_context
+        assert isinstance(context, SearchErrorContext)
+        assert context.response_code == 400
 
     def test_cluster_search(self, cb_env: TwistedTestEnvironment) -> None:
         idx = TwistedSearchEnvironment.index_name(SearchTestSuite.COLLECTION_STRATEGY)
