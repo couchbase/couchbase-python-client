@@ -175,7 +175,7 @@ class Op(Enum):
     SetRemove = ('set_remove', 'set_remove', OpKind.Datastructure, ServiceType.KeyValue, False)
     SetSize = ('set_size', 'set_size', OpKind.Datastructure, ServiceType.KeyValue, True)
     SetValues = ('set_values', 'set_values', OpKind.Datastructure, ServiceType.KeyValue, True)
-    RangeScan = ('range_scan', None, OpKind.Streaming, ServiceType.KeyValue, True)
+    RangeScan = ('range_scan', 'range_scan', OpKind.Streaming, ServiceType.KeyValue, True)
     AnalyticsQuery = ('analytics_query', 'analytics_query', OpKind.Streaming, ServiceType.Analytics, False)
     Query = ('query', 'query', OpKind.Streaming, ServiceType.Query, False)
     SearchQuery = ('search_query', 'search_query', OpKind.Streaming, ServiceType.Search, True)

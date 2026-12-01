@@ -24,6 +24,7 @@ from couchbase.common.result import ScanResult
 from couchbase.protocol.classic._range_scan import RangeScanStream
 
 if TYPE_CHECKING:
+    from couchbase.common._observability import ObservabilityInstruments
     from couchbase.protocol.classic._pycbc_core import pycbc_connection
 
 
@@ -38,8 +39,9 @@ class ClassicAsyncRangeScanExecutor(AsyncStreamingExecutor[ScanResult, None]):
     def __init__(self,
                  connection: pycbc_connection,
                  scan_args: dict[str, Any],
-                 loop: asyncio.AbstractEventLoop) -> None:
-        self._stream = RangeScanStream(connection, scan_args)
+                 loop: asyncio.AbstractEventLoop,
+                 observability_instruments: ObservabilityInstruments | None = None) -> None:
+        self._stream = RangeScanStream(connection, scan_args, observability_instruments)
         self._loop = loop
         self._worker = ThreadPoolExecutor(max_workers=1)
         self._released = False
@@ -57,7 +59,7 @@ class ClassicAsyncRangeScanExecutor(AsyncStreamingExecutor[ScanResult, None]):
         self._stream.cancel()
 
     def _end_span(self, exc: BaseException | None) -> None:
-        pass
+        self._stream.end_span(exc)
 
     def _cancel(self) -> None:
         self._stream.cancel()

@@ -17,6 +17,10 @@
 
 #include "result.hxx"
 #include "pytype_utils.hxx"
+#include <core/platform/base64.h>
+#include <core/tracing/attribute_helpers.hxx>
+#include <core/tracing/constants.hxx>
+#include <couchbase/error_codes.hxx>
 
 namespace pycbc
 {
@@ -265,6 +269,7 @@ pycbc_scan_iterator__new__(PyTypeObject* type, PyObject* args, PyObject* kwargs)
   pycbc_scan_iterator* self = (pycbc_scan_iterator*)PyType_GenericAlloc(type, 0);
   if (self != nullptr) {
     new (&self->scan_result) std::shared_ptr<couchbase::core::scan_result>();
+    new (&self->span_tracker) std::shared_ptr<couchbase::core::range_scan_span_tracker>();
   }
   return (PyObject*)self;
 }
@@ -275,6 +280,10 @@ pycbc_scan_iterator__dealloc__(pycbc_scan_iterator* self)
   if (self->scan_result) {
     self->scan_result->cancel();
     self->scan_result.reset();
+  }
+  if (self->span_tracker) {
+    self->span_tracker->finish(couchbase::errc::common::request_canceled);
+    self->span_tracker.reset();
   }
   free_heap_type_instance(reinterpret_cast<PyObject*>(self));
 }
@@ -325,6 +334,17 @@ pycbc_scan_iterator__cancel__(pycbc_scan_iterator* self, PyObject* args)
   Py_RETURN_NONE;
 }
 
+// Called when Python is done with the scan. The span may end later, after the last partition span
+// closes.
+static PyObject*
+pycbc_scan_iterator__end_span__(pycbc_scan_iterator* self, PyObject* args)
+{
+  if (self->span_tracker) {
+    self->span_tracker->finish({});
+  }
+  Py_RETURN_NONE;
+}
+
 static PyObject*
 pycbc_scan_iterator__is_cancelled__(pycbc_scan_iterator* self, PyObject* args)
 {
@@ -343,6 +363,10 @@ static PyMethodDef pycbc_scan_iterator_methods[] = {
     (PyCFunction)pycbc_scan_iterator__is_cancelled__,
     METH_NOARGS,
     PyDoc_STR("Check if the scan has been cancelled") },
+  { "end_span",
+    (PyCFunction)pycbc_scan_iterator__end_span__,
+    METH_NOARGS,
+    PyDoc_STR("End the scan's span once its partition spans have ended") },
   { nullptr } // Sentinel
 };
 
@@ -365,7 +389,8 @@ static PyType_Spec pycbc_scan_iterator_spec = { "pycbc_core.pycbc_scan_iterator"
 static PyObject* pycbc_scan_iterator_type_obj = nullptr;
 
 pycbc_scan_iterator*
-create_pycbc_scan_iterator(couchbase::core::scan_result result)
+create_pycbc_scan_iterator(couchbase::core::scan_result result,
+                           std::shared_ptr<couchbase::core::range_scan_span_tracker> span_tracker)
 {
   PyObject* pyObj_iter = PyObject_CallObject(pycbc_scan_iterator_type_obj, nullptr);
   if (!pyObj_iter) {
@@ -378,8 +403,61 @@ create_pycbc_scan_iterator(couchbase::core::scan_result result)
 
   pycbc_scan_iterator* iter = reinterpret_cast<pycbc_scan_iterator*>(pyObj_iter);
   iter->scan_result = std::make_shared<couchbase::core::scan_result>(std::move(result));
+  iter->span_tracker = std::move(span_tracker);
 
   return iter;
+}
+
+range_scan_tracing
+create_range_scan_tracing(
+  const range_scan_type& scan_type,
+  bool ids_only,
+  std::size_t num_partitions,
+  const std::pair<std::optional<std::string>, std::optional<std::string>>& cluster_labels,
+  PyObject* span_callback)
+{
+  namespace attrs = couchbase::core::tracing::attributes::range_scan;
+  auto span = std::make_shared<couchbase::core::tracing::wrapper_sdk_span>(
+    couchbase::core::tracing::operation::mcbp_scan);
+  couchbase::core::tracing::add_bool_tag(span, attrs::without_content, ids_only);
+  if (const auto range = couchbase::core::resolve_range(scan_type); range.has_value()) {
+    span->add_tag(attrs::scan_type, "range");
+    span->add_tag(attrs::from_term, couchbase::core::base64::encode(range->first.term));
+    span->add_tag(attrs::to_term, couchbase::core::base64::encode(range->second.term));
+  } else if (const auto* sampling = std::get_if<couchbase::core::sampling_scan>(&scan_type);
+             sampling != nullptr) {
+    span->add_tag(attrs::scan_type, "sampling");
+    span->add_tag(attrs::limit, static_cast<std::uint64_t>(sampling->limit));
+    if (sampling->seed.has_value()) {
+      span->add_tag(attrs::seed, sampling->seed.value());
+    }
+  }
+  span->add_tag(attrs::num_partitions, static_cast<std::uint64_t>(num_partitions));
+  if (cluster_labels.first.has_value()) {
+    span->add_tag("cluster_name", cluster_labels.first.value());
+  }
+  if (cluster_labels.second.has_value()) {
+    span->add_tag("cluster_uuid", cluster_labels.second.value());
+  }
+
+  // Runs once the scan has a result and no partition span is open, possibly on an IO thread.
+  auto tracker = std::make_shared<couchbase::core::range_scan_span_tracker>(
+    [span, callback = gil_safe_py_ref{ Py_NewRef(span_callback) }](std::error_code /* ec */) {
+      span->end();
+      gil_acquire_guard gil;
+      PyObject* pyObj_core_span =
+        py_to_cbpp_t<std::shared_ptr<couchbase::core::tracing::wrapper_sdk_span>>::to_py(span);
+      PyObject* ret = pyObj_core_span != nullptr
+                        ? PyObject_CallFunctionObjArgs(callback.get(), pyObj_core_span, nullptr)
+                        : nullptr;
+      if (ret == nullptr) {
+        // An IO thread has no caller to raise to.
+        PyErr_WriteUnraisable(callback.get());
+      }
+      Py_XDECREF(ret);
+      Py_XDECREF(pyObj_core_span);
+    });
+  return { std::move(span), std::move(tracker) };
 }
 
 int

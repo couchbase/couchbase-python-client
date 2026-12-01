@@ -666,7 +666,7 @@ class CollectionImpl:
 
     def scan(self, scan_type: ScanType, opts: ScanOptions | None = None, **kwargs: Any) -> ScanResultIterable:
         scan_args = self._request_builder.build_range_scan_args(scan_type, opts, **kwargs)
-        executor = ClassicRangeScanExecutor(self.connection, scan_args)
+        executor = ClassicRangeScanExecutor(self.connection, scan_args, self.observability_instruments)
         return ScanResultIterable(RowIterator(executor), executor)
 
     def binary(self) -> CollectionImpl:

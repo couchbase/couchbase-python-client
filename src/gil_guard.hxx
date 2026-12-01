@@ -18,6 +18,7 @@
 #pragma once
 
 #include "Python.h"
+#include <memory>
 
 namespace pycbc
 {
@@ -70,5 +71,17 @@ public:
 private:
   PyGILState_STATE state_;
 };
+
+// Drops a reference from any thread, taking the GIL to do it.
+struct gil_decref {
+  void operator()(PyObject* obj) const
+  {
+    gil_acquire_guard gil;
+    Py_DECREF(obj);
+  }
+};
+
+// An owned reference that may be released on a core IO thread.
+using gil_safe_py_ref = std::unique_ptr<PyObject, gil_decref>;
 
 } // namespace pycbc

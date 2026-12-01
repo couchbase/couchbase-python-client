@@ -495,7 +495,6 @@ WIRES: dict[str, WireBlock] = {
         'batch_item_limit': BATCH_ITEM_LIMIT,
         'batch_time_limit': Wire(name=DROP),
         'concurrency': CONCURRENCY,
-        'parent_span': Wire(name=DROP),
     }),
     'TouchMultiOptions': WireBlock({
         'return_exceptions': RETURN_EXCEPTIONS,

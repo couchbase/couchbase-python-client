@@ -74,6 +74,7 @@ from couchbase.common._observability.no_op import (NoOpMeter,
                                                    NoOpTracer)
 from couchbase.common._observability.threshold_logging import (_IGNORED_MULTI_OP_SPAN_VALUES,
                                                                _IGNORED_PARENT_SPAN_VALUES,
+                                                               _IGNORED_RANGE_SCAN_SPAN_VALUES,
                                                                ThresholdLoggingSpan,
                                                                ThresholdLoggingSpanSnapshot,
                                                                ThresholdLoggingTracer)
@@ -456,6 +457,7 @@ class ThresholdRecordingSpan(ThresholdLoggingSpan):
         ignored = (self._is_dispatch
                    or self._name in _IGNORED_MULTI_OP_SPAN_VALUES
                    or self._name in _IGNORED_TEST_SPAN_VALUES
+                   or self._name in _IGNORED_RANGE_SCAN_SPAN_VALUES
                    or parent.name in _IGNORED_MULTI_OP_SPAN_VALUES
                    or parent.name in _IGNORED_PARENT_SPAN_VALUES)
         if not ignored and self._tracer is not None:

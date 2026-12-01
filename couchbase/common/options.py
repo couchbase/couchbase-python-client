@@ -1493,8 +1493,8 @@ class ScanOptions(dict):
             this specific operation. Defaults to :class:`~couchbase.transcoder.JSONTranscoder`.
         concurrency (int, optional): The upper bound on the number of vbuckets that should be scanned in parallel.
             Defaults to 1.
-        parent_span (:class:`~couchbase.observability.tracing.RequestSpan`, optional): Not applied: a scan is not
-            traced.
+        parent_span (:class:`~couchbase.observability.tracing.RequestSpan`, optional): The parent span for this
+            operation.
     """
 
     def __init__(self, **kwargs: Unpack[ScanOptionsKwargs]) -> None:

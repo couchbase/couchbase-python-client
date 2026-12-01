@@ -97,6 +97,8 @@ class pycbc_scan_iterator(Generic[T]):
 
     def is_cancelled(self) -> bool: ...
 
+    def end_span(self) -> None: ...
+
 
 class pycbc_exception:
 
@@ -353,7 +355,7 @@ class pycbc_connection:
     # Key-Value Range Scan Operations
     # ==========================================================================================
 
-    def pycbc_kv_range_scan(self, **kwargs: Unpack[CppTypes.CppRangeScanRequest]) -> pycbc_scan_iterator[Any]:
+    def pycbc_kv_range_scan(self, **kwargs: Unpack[CppTypes.CppRangeScanRequest]) -> pycbc_scan_iterator[Any] | pycbc_exception:
         ...
 
     # ==========================================================================================

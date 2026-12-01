@@ -24,6 +24,7 @@
 #include <core/timeout_defaults.hxx>
 #include <core/utils/connection_string.hxx>
 #include <optional>
+#include <random>
 #include <stdexcept>
 #include <tuple>
 
@@ -601,12 +602,23 @@ Connection::handle_range_scan_op(PyObject* kwargs)
       py_to_cbpp<couchbase::core::range_scan_orchestrator_options>(pyObj_orchestrator_opts);
 
     // The generated converter dispatches on the tag the request builder writes into the dict.
-    auto scan_type = py_to_cbpp<std::variant<std::monostate,
-                                             couchbase::core::range_scan,
-                                             couchbase::core::prefix_scan,
-                                             couchbase::core::sampling_scan>>(pyObj_scan_type);
+    auto scan_type = py_to_cbpp<range_scan_type>(pyObj_scan_type);
     if (PyErr_Occurred() != nullptr) {
       return nullptr;
+    }
+    // One seed for every partition, chosen here as the C++ SDK does, so the span can record it.
+    if (auto* sampling = std::get_if<couchbase::core::sampling_scan>(&scan_type);
+        sampling != nullptr && !sampling->seed.has_value()) {
+      sampling->seed = std::mt19937_64{ std::random_device{}() }();
+    }
+
+    // Python passes a callback when the scan is traced.
+    PyObject* pyObj_span_callback = PyDict_GetItemString(kwargs, "span_callback");
+    if (pyObj_span_callback == Py_None) {
+      pyObj_span_callback = nullptr;
+    }
+    if (pyObj_span_callback != nullptr && PyCallable_Check(pyObj_span_callback) == 0) {
+      return raise_invalid_argument("span_callback must be callable", __FILE__, __LINE__);
     }
 
     // Starting a scan waits on the server twice, for the bucket configuration and for the scan
@@ -638,7 +650,23 @@ Connection::handle_range_scan_op(PyObject* kwargs)
         "Cannot perform kv range scan operation.  Unable to get vbucket map.", __FILE__, __LINE__);
     }
 
+    std::shared_ptr<couchbase::core::tracing::wrapper_sdk_span> scan_span;
+    std::shared_ptr<couchbase::core::range_scan_span_tracker> span_tracker;
+    if (pyObj_span_callback != nullptr) {
+      auto tracing = create_range_scan_tracing(scan_type,
+                                               orchestrator_options.ids_only,
+                                               bucket_config->vbmap->size(),
+                                               get_cluster_labels(),
+                                               pyObj_span_callback);
+      scan_span = tracing.span;
+      orchestrator_options.parent_span = scan_span;
+      orchestrator_options.tracer = cluster_.tracer();
+      span_tracker = std::move(tracing.tracker);
+      orchestrator_options.span_tracker = span_tracker;
+    }
+
     bool has_agent = false;
+    std::error_code scan_ec;
     std::optional<couchbase::core::scan_result> scan_result;
     {
       gil_release_guard no_gil;
@@ -658,6 +686,8 @@ Connection::handle_range_scan_op(PyObject* kwargs)
         auto started = orchestrator.scan();
         if (started.has_value()) {
           scan_result.emplace(std::move(started.value()));
+        } else {
+          scan_ec = started.error();
         }
       }
     }
@@ -668,12 +698,23 @@ Connection::handle_range_scan_op(PyObject* kwargs)
         __FILE__,
         __LINE__);
     }
+    if (scan_ec) {
+      PyObject* error = build_exception(scan_ec, __FILE__, __LINE__, "Failed to start range scan");
+      // The tracker never fires for a scan that did not start, so the span is returned on the
+      // error.
+      if (scan_span != nullptr) {
+        scan_span->end();
+        add_core_span<pycbc_exception>(error, scan_span);
+      }
+      return error;
+    }
     if (!scan_result.has_value()) {
       return raise_unsuccessful_operation(
         "Cannot perform kv scan operation.  Unable to start scan operation.", __FILE__, __LINE__);
     }
 
-    pycbc_scan_iterator* iter = create_pycbc_scan_iterator(std::move(scan_result.value()));
+    pycbc_scan_iterator* iter =
+      create_pycbc_scan_iterator(std::move(scan_result.value()), span_tracker);
     if (iter == nullptr) {
       return raise_unsuccessful_operation(
         "Cannot perform kv scan operation.  Unable to create scan iterator.", __FILE__, __LINE__);

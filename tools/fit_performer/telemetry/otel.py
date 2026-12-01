@@ -91,7 +91,8 @@ def create_tracer_provider(tracing_config: observability_config_pb.TracingConfig
 
     processor: BatchSpanProcessor | SimpleSpanProcessor
     if tracing_config.batching:
-        kwargs: dict[str, Any] = {}
+        # One range scan ends about three spans per vBucket at once, past the default queue of 2048.
+        kwargs: dict[str, Any] = {'max_queue_size': 8192}
         if tracing_config.export_every_millis > 0:
             kwargs['schedule_delay_millis'] = tracing_config.export_every_millis
         processor = BatchSpanProcessor(exporter, **kwargs)

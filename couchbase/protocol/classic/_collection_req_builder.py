@@ -20,7 +20,9 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from couchbase.common._binary_args import binary_value, read_counter_args
-from couchbase.common._observability import ObservableRequestHandler
+from couchbase.common._observability import (LegacySpanProtocol,
+                                             ObservableRequestHandler,
+                                             RequestSpanProtocol)
 from couchbase.common._operations import Op
 from couchbase.common._subdoc_args import (check_preserve_expiry,
                                            encode_spec_value,
@@ -602,10 +604,18 @@ class CollectionRequestBuilder:
         orchestrator_opts = forward_args(kwargs, opts, block=CollectionOptionsBlock.Scan,
                                          mode=self._collection_dtls.option_validation)
         transcoder = self._collection_dtls.get_request_transcoder(orchestrator_opts)
+        # The stream creates the span when the scan is sent, so the parent is held beside the options.
+        # We do not support legacy tracing w/ KVRS.
+        parent_span = orchestrator_opts.pop('parent_span', None)
+        if parent_span is not None and (isinstance(parent_span, LegacySpanProtocol)
+                                        or not isinstance(parent_span, RequestSpanProtocol)):
+            raise InvalidArgumentException('parent_span must implement RequestSpanProtocol '
+                                           '(e.g. use couchbase.observability.tracing.RequestSpan)')
         self._process_scan_orchestrator_ops(orchestrator_opts)
         return {
             **self._collection_dtls.get_details_as_txn_dict(),
             'transcoder': transcoder,
+            'parent_span': parent_span,
             'scan_type': self._get_scan_type(scan_type),
             'orchestrator_options': orchestrator_opts,
         }

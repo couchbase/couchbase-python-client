@@ -488,8 +488,7 @@ BLOCKS: dict[str, BlockSpec] = {
     ),
     'ScanOptions': block(
         TIMEOUT, IDS_ONLY, CONSISTENT_WITH, BATCH_BYTE_LIMIT, BATCH_ITEM_LIMIT,
-        replace(BATCH_TIME_LIMIT, inert=frozenset({'classic'})), TRANSCODER, CONCURRENCY,
-        replace(PARENT_SPAN, inert=frozenset({'classic'})),
+        replace(BATCH_TIME_LIMIT, inert=frozenset({'classic'})), TRANSCODER, CONCURRENCY, PARENT_SPAN,
     ),
     'TouchMultiOptions': block(
         PER_KEY_OPTIONS, RETURN_EXCEPTIONS, TIMEOUT, PARENT_SPAN, replace(EXPIRY, suggest=False),

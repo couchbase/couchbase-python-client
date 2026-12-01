@@ -233,9 +233,12 @@ class ObservableRequestHandler:
 
     def create_kv_span(self,
                        collection_details: KeyspaceDetails,
-                       parent_span: SpanProtocol | WrappedSpan | None = None) -> None:
+                       parent_span: SpanProtocol | WrappedSpan | None = None,
+                       request_tracer_only: bool = False) -> None:
         self._meter_impl.add_kv_attributes(collection_details)
-        self._tracer_impl.create_kv_span(collection_details, parent_span=parent_span)
+        self._tracer_impl.create_kv_span(collection_details,
+                                         parent_span=parent_span,
+                                         request_tracer_only=request_tracer_only)
 
     def create_kv_multi_span(self,
                              collection_details: KeyspaceDetails,
@@ -450,7 +453,8 @@ class ObservableRequestHandlerNoOpTracerImpl:
 
     def create_kv_span(self,
                        collection_details: KeyspaceDetails,
-                       parent_span: SpanProtocol | WrappedSpan | None = None) -> None:
+                       parent_span: SpanProtocol | WrappedSpan | None = None,
+                       request_tracer_only: bool = False) -> None:
         pass
 
     def create_kv_multi_span(self,
@@ -645,7 +649,11 @@ class ObservableRequestHandlerTracerImpl:
 
     def create_kv_span(self,
                        collection_details: KeyspaceDetails,
-                       parent_span: SpanProtocol | WrappedSpan | None = None) -> None:
+                       parent_span: SpanProtocol | WrappedSpan | None = None,
+                       request_tracer_only: bool = False) -> None:
+        if request_tracer_only and self.is_legacy:
+            # The operation supports only the request tracer APIs, so a legacy tracer gets no span.
+            return
         self._create_wrapped_span(collection_details=collection_details, parent_span=parent_span)
 
     def create_kv_multi_span(self,
@@ -778,7 +786,8 @@ class WrappedSpan:
             self._set_span_attrs(**options)
             self._cluster_name: str | None = None
             self._cluster_uuid: str | None = None
-            self._end_time_watermark = now_ns()
+            # A span rebuilt from a core span must not end later than the core ended it.
+            self._end_time_watermark = self._start_time
         else:
             # T10: Minimal init — skip all attribute work for non-recording spans
             self._has_multiple_encoding_spans = False

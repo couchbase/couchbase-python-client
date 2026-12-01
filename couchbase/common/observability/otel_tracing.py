@@ -58,6 +58,18 @@ if _HAS_OTEL:  # noqa: C901
         SpanStatusCode.ERROR: OtelStatusCode.ERROR,
     }
 
+    _INT64_MAX = 2**63 - 1
+    _UINT64_MAX = 2**64 - 1
+
+    def _otel_value(value: SpanAttributeValue) -> SpanAttributeValue:
+        # OTel integer attributes are int64, so a larger uint64 (e.g. a scan seed) keeps its bits as signed.
+        if isinstance(value, int) and not isinstance(value, bool) and _INT64_MAX < value <= _UINT64_MAX:
+            return value - 2**64
+        return value
+
+    def _otel_attributes(attributes: SpanAttributes) -> SpanAttributes:
+        return {key: _otel_value(value) for key, value in attributes.items()}
+
     class OtelWrapperSpan(RequestSpan):
         """A :class:`~couchbase.observability.tracing.RequestSpan` over an OpenTelemetry span.
 
@@ -82,11 +94,11 @@ if _HAS_OTEL:  # noqa: C901
 
         @override
         def set_attribute(self, key: str, value: SpanAttributeValue) -> None:
-            self._otel_span.set_attribute(key, value)
+            self._otel_span.set_attribute(key, _otel_value(value))
 
         @override
         def set_attributes(self, attributes: SpanAttributes) -> None:
-            self._otel_span.set_attributes(attributes)
+            self._otel_span.set_attributes(_otel_attributes(attributes))
 
         @override
         def add_event(
@@ -96,7 +108,9 @@ if _HAS_OTEL:  # noqa: C901
             timestamp: int | None = None
         ) -> None:
 
-            self._otel_span.add_event(name, attributes, timestamp)
+            self._otel_span.add_event(name,
+                                      _otel_attributes(attributes) if attributes is not None else None,
+                                      timestamp)
 
         @override
         def set_status(self, status: SpanStatusCode) -> None:

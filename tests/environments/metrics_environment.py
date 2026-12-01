@@ -120,9 +120,13 @@ class MetricsEnvironment:
                                collection_name=cb_env.collection.name)
 
     @staticmethod
-    def kv_meter_validator(cb_env: TestEnvironment) -> KeyValueMeterValidator:
+    def kv_meter_validator(cb_env: TestEnvironment, collection_name: str | None = None) -> KeyValueMeterValidator:
+        """`collection_name` is for an operation sent to another collection in the suite's scope."""
+        details = MetricsEnvironment.collection_details(cb_env)
+        if collection_name is not None:
+            details['collection_name'] = collection_name
         return KeyValueMeterValidator(MetricsEnvironment.meter(cb_env),
-                                      MetricsEnvironment.collection_details(cb_env),
+                                      details,
                                       expects_cluster_labels(cb_env))
 
     @staticmethod

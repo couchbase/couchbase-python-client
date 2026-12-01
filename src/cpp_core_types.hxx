@@ -308,6 +308,9 @@ struct py_to_cbpp_t<std::shared_ptr<couchbase::core::tracing::wrapper_sdk_span>>
     for (const auto& [key, value] : wrapperSpan->string_tags()) {
       add_field<std::string>(attributesObj, key, value);
     }
+    for (const auto& [key, value] : wrapperSpan->bool_tags()) {
+      add_field<bool>(attributesObj, key, value);
+    }
     add_field(spanObj, pycbc::keys::attributes, attributesObj);
     add_field<std::vector<std::shared_ptr<couchbase::core::tracing::wrapper_sdk_span>>>(
       spanObj, pycbc::keys::children, wrapperSpan->children());
@@ -340,6 +343,9 @@ struct py_to_cbpp_t<std::shared_ptr<couchbase::core::tracing::wrapper_sdk_span>>
     }
     for (const auto& [key, value] : wrapperSpan->string_tags()) {
       add_field<std::string>(attributesObj, key, value);
+    }
+    for (const auto& [key, value] : wrapperSpan->bool_tags()) {
+      add_field<bool>(attributesObj, key, value);
     }
     add_field(pyObj, pycbc::keys::attributes, attributesObj);
 

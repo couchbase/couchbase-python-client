@@ -1349,7 +1349,7 @@ class ScanCommand(SdkCommand):
             'consistent_with': KvCommandOptions.get_consistent_with(self._raw_options),
             'transcoder': KvCommandOptions.get_transcoder(self._raw_options),
             'concurrency': KvCommandOptions.get_concurrency(self._raw_options),
-            'span': KvCommandOptions.resolve_parent_span(self._raw_options, self._span_owner),
+            'parent_span': KvCommandOptions.resolve_parent_span(self._raw_options, self._span_owner),
         }
 
         self._options = ScanOptions(**opt_kwargs)

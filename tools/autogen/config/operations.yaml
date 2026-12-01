@@ -129,7 +129,7 @@ groups:
   - kind: Streaming
     service: KeyValue
     ops:
-      RangeScan: {span: null, couchbase2_readonly: true}
+      RangeScan: {span: range_scan, couchbase2_readonly: true}
 
   - kind: Streaming
     service: Analytics

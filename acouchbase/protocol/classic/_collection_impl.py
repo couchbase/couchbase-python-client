@@ -370,7 +370,10 @@ class AsyncCollectionImpl:
              opts: ScanOptions | None = None,
              **kwargs: Any) -> AsyncScanResultIterable:
         scan_args = self._request_builder.build_range_scan_args(scan_type, opts, **kwargs)
-        executor = ClassicAsyncRangeScanExecutor(self.connection, scan_args, self.loop)
+        executor = ClassicAsyncRangeScanExecutor(self.connection,
+                                                 scan_args,
+                                                 self.loop,
+                                                 self.observability_instruments)
         return AsyncScanResultIterable(AsyncRowIterator(executor), executor)
 
     def binary(self) -> AsyncCollectionImpl:

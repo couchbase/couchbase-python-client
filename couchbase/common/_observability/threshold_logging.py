@@ -129,6 +129,18 @@ class IgnoredParentSpan(Enum):
 
 _IGNORED_PARENT_SPAN_VALUES = frozenset(span.value for span in IgnoredParentSpan)
 
+
+# RFC 73 removed threshold logging for range scans, so no span of a scan is ever reported.
+class IgnoredRangeScanSpan(Enum):
+    RangeScan = 'range_scan'
+    RangeScanPartition = 'range_scan_partition'
+    RangeScanCreate = 'range_scan_create'
+    RangeScanContinue = 'range_scan_continue'
+    RangeScanCancel = 'range_scan_cancel'
+
+
+_IGNORED_RANGE_SCAN_SPAN_VALUES = frozenset(span.value for span in IgnoredRangeScanSpan)
+
 # Only these attribute keys are actually processed in ThresholdLoggingSpan.set_attribute.
 _PROCESSED_ATTRIBUTE_KEYS = frozenset({
     _ATTR_SERVICE,
@@ -469,6 +481,8 @@ class ThresholdLoggingSpan(RequestSpan):
         # Multi-op wrapper spans and their direct children are not threshold-checked.
         if (self._name in _IGNORED_MULTI_OP_SPAN_VALUES
                 or (self._parent_span and self._parent_span._name in _IGNORED_MULTI_OP_SPAN_VALUES)):
+            return
+        if self._name in _IGNORED_RANGE_SCAN_SPAN_VALUES:
             return
 
         # Build snapshot only for spans that require threshold evaluation.

@@ -25,11 +25,14 @@
 #include <chrono>
 #include <condition_variable>
 #include <core/logger/logger.hxx>
+#include <core/range_scan_options.hxx>
+#include <core/range_scan_orchestrator_options.hxx>
 #include <core/scan_result.hxx>
 #include <memory>
 #include <mutex>
 #include <queue>
 #include <system_error>
+#include <variant>
 
 namespace pycbc
 {
@@ -181,10 +184,31 @@ create_pycbc_streamed_result(std::chrono::milliseconds timeout_ms);
 
 struct pycbc_scan_iterator {
   PyObject_HEAD std::shared_ptr<couchbase::core::scan_result> scan_result;
+  std::shared_ptr<couchbase::core::range_scan_span_tracker> span_tracker;
 };
 
 pycbc_scan_iterator*
-create_pycbc_scan_iterator(couchbase::core::scan_result result);
+create_pycbc_scan_iterator(
+  couchbase::core::scan_result result,
+  std::shared_ptr<couchbase::core::range_scan_span_tracker> span_tracker = nullptr);
+
+using range_scan_type = std::variant<std::monostate,
+                                     couchbase::core::range_scan,
+                                     couchbase::core::prefix_scan,
+                                     couchbase::core::sampling_scan>;
+
+struct range_scan_tracing {
+  std::shared_ptr<couchbase::core::tracing::wrapper_sdk_span> span;
+  std::shared_ptr<couchbase::core::range_scan_span_tracker> tracker;
+};
+
+range_scan_tracing
+create_range_scan_tracing(
+  const range_scan_type& scan_type,
+  bool ids_only,
+  std::size_t num_partitions,
+  const std::pair<std::optional<std::string>, std::optional<std::string>>& cluster_labels,
+  PyObject* span_callback);
 
 int
 add_result_objects(PyObject* module);

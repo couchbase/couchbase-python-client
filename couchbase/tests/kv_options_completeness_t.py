@@ -293,6 +293,7 @@ def _settled(block: str, key: str, value: Any, samples: tuple[Any, Any]) -> tupl
     if isinstance(built, dict):
         scan = dict(built)
         held['transcoder'] = _token(scan.pop('transcoder'), samples)
+        held['parent_span'] = _token(scan.pop('parent_span'), samples)
         return {f'scan.{k}': _token(v, samples) for k, v in scan['orchestrator_options'].items()}, held
     sent: dict[str, Any] = {}
     for index, req in enumerate(built.request_list):

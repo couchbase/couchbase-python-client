@@ -210,6 +210,10 @@ suites:
   # function manager.
   - source: couchbase/tests/metrics_management_t.py
 
+  # acouchbase only: txcouchbase does not support range scan.
+  - source: couchbase/tests/metrics_range_scan_t.py
+    targets: [acouchbase]
+
   # Every service here is reachable from all three APIs, and the rows are drained through the
   # environment helpers rather than a comprehension over rows(), which is what makes the same
   # statement work under Twisted.
@@ -232,6 +236,10 @@ suites:
   # As metrics_management_t: seven of the eight suites generate for txcouchbase, and the eighth
   # carries a class-level testgen_exclude for the absent Twisted eventing function manager.
   - source: couchbase/tests/tracing_management_t.py
+
+  # acouchbase only: txcouchbase does not support range scan.
+  - source: couchbase/tests/tracing_range_scan_t.py
+    targets: [acouchbase]
 
   # Every service here is reachable from all three APIs, and the rows are drained through the
   # environment helpers rather than a comprehension over rows().
@@ -300,6 +308,7 @@ not_generated:
     - couchbase/tests/mgmt_req_builder_t.py
     - couchbase/tests/no_op_observability_t.py
     - couchbase/tests/option_diagnostics_t.py
+    - couchbase/tests/otel_tracing_t.py
     - couchbase/tests/pycbc_core_t.py
     - couchbase/tests/protocol_conformance_t.py
     - couchbase/tests/protocol_gates_t.py

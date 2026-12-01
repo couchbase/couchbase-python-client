@@ -46,14 +46,18 @@ operation id and no server duration, and the SDK sees no socket of its own.
 
 from __future__ import annotations
 
+import base64
 import re
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any, cast
 
 from couchbase.common._observability import (DispatchAttributeName,
                                              KeyspaceDetails,
                                              OpAttributeName)
+from couchbase.common._observability.threshold_logging import _IGNORED_RANGE_SCAN_SPAN_VALUES
 from couchbase.common._operations import Op
 from couchbase.observability.tracing import SpanStatusCode
 from tests.observability_ops import (DS_OPS,
@@ -76,6 +80,16 @@ from tests.observability_test_impls import (PARENT_SPAN_PREFIX,
 DISPATCH_SPAN = OpAttributeName.DispatchSpanName.value
 GRPC_DISPATCH_SPAN = re.compile(r'couchbase\.[a-z.]+\.v1\.[A-Za-z]+Service/[A-Za-z]+')
 ENCODING_SPAN = OpAttributeName.EncodingSpanName.value
+
+# The spans the core makes under a range scan, and the attribute both the scan and each CREATE carry.
+SCAN_PARTITION_SPAN = 'range_scan_partition'
+GET_COLLECTION_ID_SPAN = 'get_collection_id'
+SCAN_CREATE_SPAN = 'range_scan_create'
+SCAN_CONTINUE_SPAN = 'range_scan_continue'
+SCAN_CANCEL_SPAN = 'range_scan_cancel'
+SCAN_TYPE = 'scan_type'
+# How long a scan span may take to end after its last row: it waits on the partitions' CANCELs.
+SCAN_SPAN_END_TIMEOUT = timedelta(seconds=10)
 
 # A sub-operation of a datastructure operation, and whether it was expected to fail.  The first
 # call against a datastructure that does not exist yet fails, creates the document and retries,
@@ -175,6 +189,14 @@ def _elapsed(span: TestSpanProtocol) -> int:
     return end - start
 
 
+def _wait_for_end(span: TestSpanProtocol, timeout: timedelta = SCAN_SPAN_END_TIMEOUT) -> None:
+    """Wait for a span the SDK ends off the caller's thread, as it does a range scan's."""
+    deadline = time.monotonic() + timeout.total_seconds()
+    while not span.end_time:
+        assert time.monotonic() < deadline, f'span {span.name!r} did not end within {timeout}'
+        time.sleep(0.01)
+
+
 def _socket(address: Any | None, port: Any | None) -> str | None:
     """The address:port string the threshold-logging span builds from a dispatch span.
 
@@ -204,6 +226,23 @@ class _KvExpectations:
     # Set only while walking underneath a datastructure operation, which is the one case where
     # how many encoding spans a `mutate_in` should have depends on what enclosed it.
     ds_op_name: Op | None = None
+
+
+@dataclass
+class RangeScanExpectations:
+    """What a range scan's span tree should carry, given how the test ran the scan.
+
+    `completed` says the scan read every partition to its end, so every partition opened a span
+    and none was cancelled.  A sampling scan stops at its limit and a cancelled one stops early.
+    """
+    scan_type: str
+    without_content: bool
+    time_limit_ms: int
+    completed: bool = True
+    from_term: bytes | None = None
+    to_term: bytes | None = None
+    limit: int | None = None
+    seed: int | None = None
 
 
 @dataclass
@@ -599,6 +638,161 @@ class KeyValueSpanValidator(_SpanTreeValidator):
                 self._validate_threshold_kv_span(expectations)
             else:
                 self._validate_span(expectations)
+
+    def validate_range_scan(self,
+                            expected: RangeScanExpectations,
+                            parent_span: TestSpanProtocol | None = None) -> None:
+        """A range scan's span, and the partition spans the core made underneath it.
+
+        The scan span ends only once every partition span has, which can be after the last row
+        and on a core IO thread, so this waits for it.  A legacy tracer is given no span at all:
+        the scan supports only the request tracer APIs.
+        """
+        self._end_parent_span(parent_span)
+        if self._is_inert:
+            self._validate_inert(parent_span)
+            return
+        if self._is_legacy:
+            self._assert_no_request_span(parent_span)
+            return
+
+        span = self._root_span(Op.RangeScan, parent_span)
+        _wait_for_end(span)
+        if self._is_threshold:
+            self._assert_scan_unreported(span)
+            return
+        expectations = _KvExpectations(span, Op.RangeScan, self._collection_details, parent_span=parent_span)
+        self._validate_base_span(expectations)
+        self._validate_scan_attributes(span, expected)
+        self._validate_scan_partitions(span, expected)
+
+    def _assert_scan_unreported(self, span: TestSpanProtocol) -> None:
+        # RFC 73 removed threshold logging for range scans, so the tracer judges none of its spans.
+        ctx = _describe(span=span, op_name=Op.RangeScan)
+        tracer = self._threshold_tracer
+        judged = [s.name for s in tracer.over_threshold_spans + tracer.under_threshold_spans
+                  if s.name in _IGNORED_RANGE_SCAN_SPAN_VALUES]
+        assert not judged, f'the threshold tracer judged scan spans {judged}. {ctx}'
+        assert _children_named(span, SCAN_PARTITION_SPAN), f'the scan made no partition spans. {ctx}'
+
+    def validate_unstarted_range_scan(self, expected: RangeScanExpectations) -> None:
+        """A scan that failed to start, e.g. on a missing collection.
+
+        The core span never reached the tracker, so the binding returns it on the error. The scan
+        span still carries its attributes and the collection id lookup, but no partition spans.
+        """
+        if self._is_inert:
+            self._validate_inert(None)
+            return
+        if self._is_legacy:
+            self._assert_no_request_span(None)
+            return
+        span = self._root_span(Op.RangeScan, None)
+        ctx = _describe(span=span, op_name=Op.RangeScan)
+        if self._is_threshold:
+            tracer = self._threshold_tracer
+            judged = [s.name for s in tracer.over_threshold_spans + tracer.under_threshold_spans
+                      if s.name in _IGNORED_RANGE_SCAN_SPAN_VALUES]
+            assert not judged, f'the threshold tracer judged scan spans {judged}. {ctx}'
+            return
+        self._validate_request_span(span, span_name(Op.RangeScan), validate_error=True)
+        self._validate_scan_attributes(span, expected)
+        assert _children_named(span, GET_COLLECTION_ID_SPAN), f'the scan made no collection id span. {ctx}'
+        _expect_count(_children_named(span, SCAN_PARTITION_SPAN), 0, 'partition spans', ctx)
+
+    def validate_no_spans(self) -> None:
+        """The operation was refused before the SDK asked the tracer for a span."""
+        self._assert_no_request_span(None)
+
+    def _validate_scan_attributes(self, span: TestSpanProtocol, expected: RangeScanExpectations) -> None:
+        ctx = _describe(span=span, op_name=Op.RangeScan)
+        attrs = span.attributes
+        assert attrs.get(SCAN_TYPE) == expected.scan_type, (
+            f'scan_type: expected {expected.scan_type!r}, recorded {attrs.get(SCAN_TYPE)!r}. {ctx}'
+        )
+        assert attrs.get('without_content') is expected.without_content, (
+            f'without_content: expected {expected.without_content}, recorded {attrs.get("without_content")!r}. {ctx}'
+        )
+        num_partitions = attrs.get('num_partitions')
+        assert isinstance(num_partitions, int) and num_partitions > 0, f'num_partitions={num_partitions!r}. {ctx}'
+        expected_attrs: dict[str, Any] = {}
+        if expected.scan_type == 'range':
+            expected_attrs['from_term'] = base64.b64encode(expected.from_term or b'').decode()
+            expected_attrs['to_term'] = base64.b64encode(expected.to_term or b'').decode()
+        else:
+            expected_attrs['limit'] = expected.limit
+            # The binding picks a seed when the caller sets none, so the span always has one.
+            seed = attrs.get('seed')
+            assert isinstance(seed, int), f'seed={seed!r}. {ctx}'
+            if expected.seed is not None:
+                expected_attrs['seed'] = expected.seed
+        for key, value in expected_attrs.items():
+            assert attrs.get(key) == value, f'{key}: expected {value!r}, recorded {attrs.get(key)!r}. {ctx}'
+
+    def _validate_scan_partitions(self, span: TestSpanProtocol, expected: RangeScanExpectations) -> None:
+        ctx = _describe(span=span, op_name=Op.RangeScan)
+        partitions = _children_named(span, SCAN_PARTITION_SPAN)
+        if expected.completed:
+            # Every partition streamed to its end, so each one opened a span.
+            _expect_count(partitions, span.attributes['num_partitions'], 'partition spans', ctx)
+        else:
+            _expect_count(partitions, 1, 'partition spans', ctx, at_least=True)
+
+        continue_count = 0
+        for partition in partitions:
+            p_ctx = _describe(span=partition)
+            # A span the core never ended would be replayed without an end, and fail here.
+            self._validate_request_span(partition, SCAN_PARTITION_SPAN)
+            assert partition.parent_span is span, f'partition span does not point back at the scan. {p_ctx}'
+            assert isinstance(partition.attributes.get('partition_id'), int), f'no partition_id. {p_ctx}'
+            _expect(partition.attributes, OpAttributeName.BucketName, self._collection_details['bucket_name'], p_ctx)
+
+            creates = _children_named(partition, SCAN_CREATE_SPAN)
+            _expect_count(creates, 1, 'create spans', p_ctx, at_least=True)
+            for create in creates:
+                self._validate_scan_child(create, SCAN_CREATE_SPAN, partition)
+                assert create.attributes.get(SCAN_TYPE) == expected.scan_type, (
+                    f'create scan_type={create.attributes.get(SCAN_TYPE)!r}. {_describe(span=create)}'
+                )
+                if expected.scan_type == 'sampling':
+                    # Every partition samples with the seed the scan span reports.
+                    assert create.attributes.get('seed') == span.attributes['seed'], (
+                        f'create seed differs from the scan span. {_describe(span=create)}'
+                    )
+
+            for cont in _children_named(partition, SCAN_CONTINUE_SPAN):
+                continue_count += 1
+                self._validate_scan_child(cont, SCAN_CONTINUE_SPAN, partition)
+                c_ctx = _describe(span=cont)
+                scan_id = cont.attributes.get('range_scan_id')
+                # The scan UUID as 0x-prefixed hex.
+                assert isinstance(scan_id, str) and scan_id.startswith('0x') and len(scan_id) == 34, (
+                    f'range_scan_id={scan_id!r}. {c_ctx}'
+                )
+                for key in ('item_limit', 'byte_limit'):
+                    assert isinstance(cont.attributes.get(key), int), f'{key}={cont.attributes.get(key)!r}. {c_ctx}'
+                # RFC 73: the server batch time limit is 90% of the scan timeout.
+                assert cont.attributes.get('time_limit') == expected.time_limit_ms, (
+                    f'time_limit: expected {expected.time_limit_ms}, recorded {cont.attributes.get("time_limit")!r}. '
+                    f'{c_ctx}'
+                )
+
+            for cancel in _children_named(partition, SCAN_CANCEL_SPAN):
+                assert not expected.completed, f'a completed scan sent a CANCEL. {p_ctx}'
+                self._validate_scan_child(cancel, SCAN_CANCEL_SPAN, partition)
+
+        if expected.completed:
+            assert continue_count > 0, f'no partition streamed a document. {ctx}'
+
+    def _validate_scan_child(self, span: TestSpanProtocol, name: str, partition: TestSpanProtocol) -> None:
+        """A create, continue or cancel span, and the dispatches the core made for it."""
+        ctx = _describe(span=span)
+        self._validate_request_span(span, name)
+        assert span.parent_span is partition, f'{name} span does not point back at its partition. {ctx}'
+        dispatches = self._dispatch_children(span)
+        _expect_count(dispatches, 1, 'dispatch spans', ctx, at_least=True)
+        for dispatch in dispatches:
+            self._validate_dispatch_span(dispatch, span)
 
     def _validate_ds_span(self,
                           span: TestSpanProtocol,
