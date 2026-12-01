@@ -83,7 +83,7 @@ operation_headers:
 key_value:
   header_path: "core/operations"
   required_cpp_request_fields: [id]
-  ignored_cpp_request_fields: [partition, opaque, retries]
+  ignored_cpp_request_fields: [partition, opaque, retries, specs_ordered]
   ignored_cpp_response_fields: [ctx]
   with_legacy_durability:
    - append
@@ -365,6 +365,7 @@ cpp_core_types:
       py_type: RangeScanMutationState
     - core_struct: couchbase::core::range_scan_orchestrator_options
       header_file: "core/range_scan_orchestrator_options.hxx"
+      ignored_fields: [retry_strategy, tracer, span_tracker]
     # streaming
     - core_struct: couchbase::core::operations::analytics_response::analytics_metrics
       header_file: "core/operations/document_analytics.hxx"

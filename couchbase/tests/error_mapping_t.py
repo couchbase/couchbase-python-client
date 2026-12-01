@@ -111,6 +111,7 @@ _CODE_CASES = [
     (135, 'DocumentNotFoundOnReplicaException'),
     (136, 'ReplicaIndexOutOfBoundsException'),
     (137, 'ReplicaIndexCurrentlyUnavailableException'),
+    (138, 'DocumentTooDeepException'),
     (303, 'DatasetNotFoundException'),
     (304, 'DataverseNotFoundException'),
     (305, 'DatasetAlreadyExistsException'),
@@ -139,7 +140,7 @@ _STRING_TABLES = {
     'QUERY_INDEX_MGMT_ERROR_MAP': 'couchbase.protocol.classic._management._query_index_mgmt_types',
 }
 
-_CODE_TABLES = {'ERROR_MAP': 60}
+_CODE_TABLES = {'ERROR_MAP': 61}
 
 _TABLES_BY_NAME: dict[str, dict[str, type[E.CouchbaseException]]] = {
     'KV_ERROR_CONTEXT_MAPPING': EM.KV_ERROR_CONTEXT_MAPPING,

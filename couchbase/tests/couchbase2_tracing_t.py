@@ -138,7 +138,7 @@ def _context(span: ReadableSpan) -> otel_trace.SpanContext:
 
 def _traceparent(span: ReadableSpan) -> str:
     context = _context(span)
-    return f'00-{context.trace_id:032x}-{context.span_id:016x}-01'
+    return f'00-{context.trace_id:032x}-{context.span_id:016x}-{int(context.trace_flags):02x}'
 
 
 def _named(exporter: InMemorySpanExporter, name: str) -> list[ReadableSpan]:
