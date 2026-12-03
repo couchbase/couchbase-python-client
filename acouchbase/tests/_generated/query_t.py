@@ -32,6 +32,7 @@ import couchbase.subdocument as SD
 from acouchbase.cluster import Cluster
 from couchbase.exceptions import (AmbiguousTimeoutException,
                                   CouchbaseException,
+                                  InternalServerFailureException,
                                   InvalidArgumentException,
                                   KeyspaceNotFoundException,
                                   ParsingFailedException,
@@ -698,6 +699,109 @@ class QueryTestSuite(SuiteRequirements):
             await task
 
 
+ROW_STREAM_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 1000) AS d'
+# Large enough that the server is still sending when the stream is abandoned.
+ROW_STREAM_LARGE_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 100000) AS d'
+# The server sends 500 rows before ABORT() fails the request.
+ROW_STREAM_ABORT_STATEMENT = "SELECT RAW CASE WHEN d < 500 THEN d ELSE ABORT('boom') END FROM ARRAY_RANGE(0, 1000) AS d"
+
+
+# Classic only: the row stream is the classic binding's, and the tests read the executor to see it was used.
+@pytest.mark.unsupported_protocol(TestProtocol.COUCHBASE2)
+@pytest.mark.testgen_exclude('txcouchbase', reason='txcouchbase always buffers and does not read _stream_rows')
+class QueryRowStreamTestSuite(SuiteRequirements):
+    # Every statement is over ARRAY_RANGE, so no documents or indexes are needed.
+    NUM_DOCS = 0
+    REQUIRED_FEATURES = [ServerFeatures.Query]
+
+    TEST_MANIFEST = [
+        'test_row_stream_error_after_rows',
+        'test_row_stream_is_off_by_default',
+        'test_row_stream_not_used_for_prepared',
+        'test_row_stream_parse_error',
+        'test_row_stream_reads_every_row',
+        'test_row_stream_scope_query',
+        'test_row_stream_stops_early',
+    ]
+
+    @staticmethod
+    def _streams_rows(result: Any) -> bool:
+        return bool(result._request._executor._stream.streams_rows)
+
+    @pytest.mark.asyncio
+    async def test_row_stream_error_after_rows(self, cb_env: AsyncTestEnvironment) -> None:
+        assert cb_env.server_version_short is not None
+        if cb_env.server_version_short < 7.1:
+            skip_feature_unsupported(required=7.1,
+                                     observed=cb_env.server_version_short,
+                                     server=server_label(cb_env.is_mock_server),
+                                     note='the ABORT() this test issues needs 7.1')
+        # A buffered request fails before its first row; a row stream hands out what arrived first.
+        for stream_rows, expected in ((False, 0), (True, 500)):
+            rows = []
+            with pytest.raises(InternalServerFailureException):
+                result = cb_env.cluster.query(ROW_STREAM_ABORT_STATEMENT, _stream_rows=stream_rows)
+                async for r in result.rows():
+                    rows.append(r)
+            assert len(rows) == expected
+
+    @pytest.mark.asyncio
+    async def test_row_stream_is_off_by_default(self, cb_env: AsyncTestEnvironment) -> None:
+        result = cb_env.cluster.query(ROW_STREAM_STATEMENT)
+        await cb_env.assert_rows_exact(result, 1000)
+        assert self._streams_rows(result) is False
+
+    @pytest.mark.asyncio
+    async def test_row_stream_not_used_for_prepared(self, cb_env: AsyncTestEnvironment) -> None:
+        result = cb_env.cluster.query(ROW_STREAM_STATEMENT, QueryOptions(adhoc=False), _stream_rows=True)
+        await cb_env.assert_rows_exact(result, 1000)
+        assert self._streams_rows(result) is False
+
+    @pytest.mark.asyncio
+    async def test_row_stream_parse_error(self, cb_env: AsyncTestEnvironment) -> None:
+        with pytest.raises(ParsingFailedException):
+            result = cb_env.cluster.query('SELEC 1', _stream_rows=True)
+            await cb_env.drain_rows(result)
+
+    @pytest.mark.asyncio
+    async def test_row_stream_reads_every_row(self, cb_env: AsyncTestEnvironment) -> None:
+        result = cb_env.cluster.query(ROW_STREAM_STATEMENT, QueryOptions(metrics=True), _stream_rows=True)
+        rows = []
+        async for r in result.rows():
+            rows.append(r)
+        assert self._streams_rows(result) is True
+        assert rows == list(range(1000))
+        metadata = result.metadata()
+        assert metadata is not None
+        assert metadata.status() == QueryStatus.SUCCESS
+        metrics = metadata.metrics()
+        assert metrics is not None
+        assert metrics.result_count() == UnsignedInt64(1000)
+
+    @pytest.mark.asyncio
+    async def test_row_stream_scope_query(self, cb_env: AsyncTestEnvironment) -> None:
+        result = cb_env.scope.query(ROW_STREAM_STATEMENT, _stream_rows=True)
+        rows = []
+        async for r in result.rows():
+            rows.append(r)
+        assert self._streams_rows(result) is True
+        assert rows == list(range(1000))
+
+    @pytest.mark.asyncio
+    async def test_row_stream_stops_early(self, cb_env: AsyncTestEnvironment) -> None:
+        result = cb_env.cluster.query(ROW_STREAM_LARGE_STATEMENT, _stream_rows=True)
+        rows = []
+        async for r in result.rows():
+            rows.append(r)
+            if len(rows) == 3:
+                break
+        assert self._streams_rows(result) is True
+        assert rows == [0, 1, 2]
+        # The connection stays usable with the abandoned stream still open.
+        result = cb_env.cluster.query(ROW_STREAM_STATEMENT, _stream_rows=True)
+        await cb_env.assert_rows_exact(result, 1000)
+
+
 class QueryCollectionTests(QueryCollectionTestSuite):
 
     @pytest.fixture(scope='class', autouse=True)
@@ -731,3 +835,20 @@ class QueryTests(QueryTestSuite):
         yield env
         await AsyncQueryEnvironment.teardown_query_indexes(env, QueryTestSuite.COLLECTION_STRATEGY)
         await teardown_async_environment(env, QueryTestSuite)
+
+
+# The concrete class needs the marker too, or the generated txcouchbase file keeps a subclass of a dropped suite.
+@pytest.mark.testgen_exclude('txcouchbase', reason='txcouchbase always buffers and does not read _stream_rows')
+class QueryRowStreamTests(QueryRowStreamTestSuite):
+
+    @pytest.fixture(scope='class', autouse=True)
+    def manifest_validated(self) -> None:
+        validate_test_manifest(QueryRowStreamTestSuite, self.__class__)
+
+    @pytest_asyncio.fixture(scope='class', name='cb_env')
+    async def couchbase_test_environment(self,
+                                         acb_base_env: AsyncTestEnvironment
+                                         ) -> AsyncGenerator[AsyncTestEnvironment, None]:
+        env = await build_async_environment(acb_base_env, QueryRowStreamTestSuite)
+        yield env
+        await teardown_async_environment(env, QueryRowStreamTestSuite)

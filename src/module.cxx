@@ -23,6 +23,7 @@
 #include "pycbc_connection.hxx"
 #include "pycbc_dict_keys.hxx"
 #include "pycbc_kv_request.hxx"
+#include "query_stream.hxx"
 #include "result.hxx"
 #include "transactions/transactions.hxx"
 #include <core/logger/logger.hxx>
@@ -172,6 +173,10 @@ PyInit__core(void)
   }
 
   if (pycbc::add_result_objects(module) < 0) {
+    Py_DECREF(module);
+    return nullptr;
+  }
+  if (pycbc::add_query_stream_type(module) < 0) {
     Py_DECREF(module);
     return nullptr;
   }

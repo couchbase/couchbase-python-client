@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import gc
 from collections.abc import AsyncGenerator
 
 import pytest
@@ -54,6 +55,9 @@ TRIVIAL_STATEMENT = 'SELECT 1=1;'
 NAMED_PARAM_STATEMENT = 'SELECT $named_param as param '
 POSITIONAL_PARAM_STATEMENT = 'SELECT $1 as param '
 INVALID_STATEMENT = 'This is not SQL++;'
+# Far more rows than a stream reads ahead, so one abandoned after a row has not reached its end.
+LARGE_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 100000) AS d'
+ROW_STREAM_EXCLUDE_REASON = 'txcouchbase always buffers and does not read _stream_rows'
 MISSING_INDEX = 'not-an-index'
 # `search()` takes a request where `search_query()` takes a bare query.  The request is the
 # modern surface and the one worth tracing; wrapping here is what makes the annotation true.
@@ -99,6 +103,10 @@ class StreamingTracingTestSuite(SuiteRequirements):
         'test_query_invalid_statement',
         'test_query_named_parameters',
         'test_query_positional_parameters',
+        'test_query_row_stream',
+        'test_query_row_stream_early_break',
+        'test_query_row_stream_invalid_statement',
+        'test_query_row_stream_named_parameters',
         'test_query_with_parent',
         'test_scope_analytics_query',
         'test_scope_analytics_query_with_parent',
@@ -188,6 +196,50 @@ class StreamingTracingTestSuite(SuiteRequirements):
             result = cb_env.cluster.query(INVALID_STATEMENT)
             await cb_env.drain_rows(result)
         http_validator.validate_http_op(Op.Query, validate_error=True)
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures('check_query_supported')
+    @pytest.mark.unsupported_protocol(TestProtocol.COUCHBASE2)
+    @pytest.mark.testgen_exclude('txcouchbase', reason=ROW_STREAM_EXCLUDE_REASON)
+    async def test_query_row_stream(self, cb_env: AsyncTestEnvironment, http_validator: HttpSpanValidator) -> None:
+        result = cb_env.cluster.query(TRIVIAL_STATEMENT, _stream_rows=True)
+        await cb_env.assert_rows_exact(result, 1)
+        http_validator.validate_http_op(Op.Query)
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures('check_query_supported')
+    @pytest.mark.unsupported_protocol(TestProtocol.COUCHBASE2)
+    @pytest.mark.testgen_exclude('txcouchbase', reason=ROW_STREAM_EXCLUDE_REASON)
+    async def test_query_row_stream_early_break(self, cb_env: AsyncTestEnvironment,
+                                                http_validator: HttpSpanValidator) -> None:
+        # A stream abandoned by a break, never closed, ends as a success once it is collected.
+        result = cb_env.cluster.query(LARGE_STATEMENT, _stream_rows=True)
+        async for _ in result.rows():
+            break
+        del result
+        gc.collect()
+        http_validator.validate_http_op(Op.Query)
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures('check_query_supported')
+    @pytest.mark.unsupported_protocol(TestProtocol.COUCHBASE2)
+    @pytest.mark.testgen_exclude('txcouchbase', reason=ROW_STREAM_EXCLUDE_REASON)
+    async def test_query_row_stream_invalid_statement(self, cb_env: AsyncTestEnvironment,
+                                                      http_validator: HttpSpanValidator) -> None:
+        with pytest.raises(ParsingFailedException):
+            result = cb_env.cluster.query(INVALID_STATEMENT, _stream_rows=True)
+            await cb_env.drain_rows(result)
+        http_validator.validate_http_op(Op.Query, validate_error=True)
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures('check_query_supported')
+    @pytest.mark.unsupported_protocol(TestProtocol.COUCHBASE2)
+    @pytest.mark.testgen_exclude('txcouchbase', reason=ROW_STREAM_EXCLUDE_REASON)
+    async def test_query_row_stream_named_parameters(self, cb_env: AsyncTestEnvironment,
+                                                     http_validator: HttpSpanValidator) -> None:
+        result = cb_env.cluster.query(NAMED_PARAM_STATEMENT, named_parameters={'named_param': 5}, _stream_rows=True)
+        await cb_env.assert_rows_exact(result, 1)
+        http_validator.validate_http_op(Op.Query, statement=NAMED_PARAM_STATEMENT)
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures('check_query_supported')

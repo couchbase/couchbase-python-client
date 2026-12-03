@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
@@ -34,6 +35,7 @@ from couchbase.common.views import ViewMetaData, ViewRow
 from couchbase.exceptions import (AlreadyQueriedException,
                                   InternalSDKException,
                                   RequestCanceledException)
+from couchbase.protocol.classic import _streaming as classic_streaming
 from couchbase.protocol.classic._pycbc_core import pycbc_connection, pycbc_exception
 from couchbase.protocol.classic._range_scan import ClassicRangeScanExecutor
 from couchbase.protocol.classic._streaming import (AnalyticsStreamSpec,
@@ -373,6 +375,154 @@ class ClassicStreamingExecutorUnitTests:
             next(rows)
 
 
+class _RowStream:
+    # The binding's query row stream: each take hands out up to `batch` items, or when held,
+    # waits for the test to release one and times out as the core's wait does.
+
+    def __init__(self, items: list[Any], *, hold: bool = False, batch: int = 1) -> None:
+        self._items = list(items)
+        self._hold = hold
+        self._batch = batch
+        self._released = threading.Event()
+        self._held: Any = None
+        self.takes = 0
+        self.cancel_calls = 0
+        self.core_span = 'core-span'
+
+    def take_rows(self, timeout: float) -> list[Any] | None:
+        self.takes += 1
+        if self._hold:
+            if not self._released.wait(timeout):
+                return None
+            return [self._held]
+        batch, self._items = self._items[:self._batch], self._items[self._batch:]
+        return batch or [None]
+
+    def release(self, item: Any) -> None:
+        self._held = item
+        self._released.set()
+
+    def cancel(self) -> None:
+        self.cancel_calls += 1
+
+
+class _RowStreamConnection(_Connection):
+
+    def __init__(self, row_stream: _RowStream) -> None:
+        super().__init__(_Stream([]))
+        self.row_stream = row_stream
+        self.row_stream_calls: list[dict[str, Any]] = []
+
+    def pycbc_query_stream(self, **kwargs: Any) -> _RowStream:
+        self.row_stream_calls.append(kwargs)
+        return self.row_stream
+
+
+class _RowStreamSpec(_Spec):
+
+    def row_stream_binding_call(self, connection: pycbc_connection) -> Callable[..., Any] | None:
+        return connection.pycbc_query_stream
+
+
+_RowStreamExecutor = tuple[ClassicStreamingExecutor[str, dict[str, Any]], _RowStream, _RowStreamConnection]
+
+
+def _row_stream_executor(items: list[Any],
+                         *,
+                         hold: bool = False,
+                         batch: int = 1,
+                         **kwargs: Any) -> _RowStreamExecutor:
+    row_stream = _RowStream(items, hold=hold, batch=batch)
+    connection = _RowStreamConnection(row_stream)
+    executor = ClassicStreamingExecutor(cast(pycbc_connection, connection),
+                                        _RowStreamSpec({'statement': 'q'}), **kwargs)
+    return executor, row_stream, connection
+
+
+class ClassicRowStreamUnitTests:
+    # A row stream hands out one item per request through a callback, and the executor owns the
+    # wait.  The stand-in answers from another thread, as the core's IO thread would.
+
+    def test_submit_calls_the_row_stream_binding_without_the_buffered_arguments(self) -> None:
+        executor, _, connection = _row_stream_executor([], streaming_timeout=5)
+        executor.submit()
+        assert connection.row_stream_calls == [{'statement': 'q'}]
+        assert connection.calls == []
+
+    def test_rows_are_taken_in_batches_and_the_final_item_read(self) -> None:
+        executor, row_stream, _ = _row_stream_executor([b'a', b'b', _final({'count': 2})], batch=2)
+        executor.submit()
+        assert row_stream.takes == 0
+        assert executor.next_row() == "decoded:b'a'"
+        assert executor.next_row() == "decoded:b'b'"
+        assert row_stream.takes == 1
+        with pytest.raises(StopIteration):
+            executor.next_row()
+        assert row_stream.takes == 2
+        assert executor.final_metadata() == {'count': 2}
+
+    def test_the_first_row_does_not_end_the_span(self) -> None:
+        handler = _Handler()
+        executor, _, _ = _row_stream_executor([b'a', _final()], obs_handler=cast(ObservableRequestHandler, handler))
+        rows = RowIterator(executor)
+        next(iter(rows))
+        assert handler.core_spans == []
+        with pytest.raises(StopIteration):
+            next(rows)
+        assert handler.meter_ends == [None]
+        assert handler.core_spans == [('core-span', False)]
+
+    def test_a_core_error_is_raised_mapped_and_cancels(self) -> None:
+        handler = _Handler()
+        executor, row_stream, _ = _row_stream_executor(
+            [b'a', _CoreError()], obs_handler=cast(ObservableRequestHandler, handler))
+        rows = RowIterator(executor)
+        next(iter(rows))
+        with pytest.raises(RequestCanceledException):
+            next(rows)
+        assert row_stream.cancel_calls == 1
+        assert handler.core_spans == [('core-span', True)]
+
+    def test_a_cancelled_stream_ends_without_metadata(self) -> None:
+        executor, _, _ = _row_stream_executor([None])
+        executor.submit()
+        with pytest.raises(StopIteration):
+            executor.next_row()
+        assert executor.final_metadata() is None
+
+    def test_a_wait_returns_each_slice_until_a_row_arrives(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Each slice returns to Python, which is where a Ctrl-C is raised.
+        monkeypatch.setattr(classic_streaming, '_ROW_WAIT_SLICE', 0.01)
+        executor, row_stream, _ = _row_stream_executor([], hold=True)
+        executor.submit()
+        rows: list[str] = []
+        reader = threading.Thread(target=lambda: rows.append(executor.next_row()))
+        reader.start()
+        while row_stream.takes < 3:
+            reader.join(0.01)
+        assert rows == []
+        row_stream.release(b'a')
+        reader.join(5)
+        assert rows == ["decoded:b'a'"]
+
+    def test_close_cancels_and_ends_the_span_as_a_success(self) -> None:
+        handler = _Handler()
+        executor, row_stream, _ = _row_stream_executor(
+            [b'a', b'b'], obs_handler=cast(ObservableRequestHandler, handler))
+        executor.submit()
+        executor.next_row()
+        executor.close()
+        assert row_stream.cancel_calls == 1
+        assert handler.core_spans == [('core-span', False)]
+
+    def test_twisted_keeps_the_buffered_path(self) -> None:
+        # Twisted hands out rows only once the whole response is queued.
+        executor, _, connection = _row_stream_executor([], callback=lambda _: None)
+        executor.submit()
+        assert connection.row_stream_calls == []
+        assert len(connection.calls) == 1
+
+
 class _TaggingSerializer(Serializer):
 
     def serialize(self, value: Any) -> bytes:
@@ -388,6 +538,28 @@ class QueryStreamSpecUnitTests:
         connection = _Connection(_Stream([]))
         spec = QueryStreamSpec({}, DefaultJsonSerializer())
         assert spec.binding_call(cast(pycbc_connection, connection)) == connection.pycbc_query
+
+    def test_a_query_is_buffered_by_default(self) -> None:
+        connection = _RowStreamConnection(_RowStream([]))
+        for params in ({}, {'adhoc': True}):
+            spec = QueryStreamSpec(params, DefaultJsonSerializer())
+            assert spec.row_stream_binding_call(cast(pycbc_connection, connection)) is None
+
+    def test_an_adhoc_query_streams_rows_when_asked(self) -> None:
+        connection = _RowStreamConnection(_RowStream([]))
+        for params in ({}, {'adhoc': True}):
+            spec = QueryStreamSpec(params, DefaultJsonSerializer(), stream_rows=True)
+            assert spec.row_stream_binding_call(cast(pycbc_connection, connection)) == connection.pycbc_query_stream
+
+    def test_a_prepared_query_is_buffered(self) -> None:
+        connection = _RowStreamConnection(_RowStream([]))
+        spec = QueryStreamSpec({'adhoc': False}, DefaultJsonSerializer(), stream_rows=True)
+        assert spec.row_stream_binding_call(cast(pycbc_connection, connection)) is None
+
+    def test_analytics_is_buffered(self) -> None:
+        connection = _RowStreamConnection(_RowStream([]))
+        spec = AnalyticsStreamSpec({}, DefaultJsonSerializer())
+        assert spec.row_stream_binding_call(cast(pycbc_connection, connection)) is None
 
     def test_kwargs_are_a_copy(self) -> None:
         params = {'statement': 'q'}

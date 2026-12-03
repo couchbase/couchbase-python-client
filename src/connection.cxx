@@ -56,6 +56,7 @@ Connection::Connection(int num_io_threads)
 
 Connection::~Connection()
 {
+  cancel_query_streams();
   // lets automatically shutdown the cluster
   // NOTE: close() is idempotent w/in C++ core, so okay if user has called cluster.close()
   auto barrier = std::make_shared<std::promise<void>>();
@@ -244,6 +245,8 @@ Connection::close(PyObject* kwargs)
     barrier = std::make_shared<std::promise<PyObject*>>();
     fut = barrier->get_future();
   }
+
+  cancel_query_streams();
 
   try {
     {

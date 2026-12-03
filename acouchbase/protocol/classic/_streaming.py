@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -55,10 +56,10 @@ def response_signal(loop: asyncio.AbstractEventLoop) -> tuple[asyncio.Future[Non
 
 
 class ClassicAsyncStreamingExecutor(AsyncStreamingExecutor[RowT, FinalMetadataT]):
-    """Classic's asyncio executor: submit awaits the core's callback, and the reads then never wait.
+    """Classic's asyncio executor: no thread waits on the core.
 
-    The core queues a whole response before it calls back, so no thread is needed.  A protocol
-    whose core hands out rows as they arrive needs a wait per row instead.
+    A buffered request's submit awaits the core's callback, and its reads then never wait.  A row
+    stream awaits a future per row instead, resolved from the core's callback.
     """
 
     def __init__(self,
@@ -75,16 +76,48 @@ class ClassicAsyncStreamingExecutor(AsyncStreamingExecutor[RowT, FinalMetadataT]
         self._loop = loop
 
     async def submit(self) -> None:
+        if self._stream.streams_rows:
+            self._stream.submit()
+            return
         responded, on_response = response_signal(self._loop)
         self._stream.submit(on_response)
         await responded
 
     async def next_row(self) -> RowT:
+        if self._stream.streams_rows:
+            # A row stream ends its span at its terminal, through finalize.
+            return self._stream.accept(await self._next_item(), StopAsyncIteration)
         # The rows are already queued, so without this a drain would hold the loop to the last row.
         await asyncio.sleep(0)
         row = self._stream.fetch(StopAsyncIteration)
         self._stream.end_span(None)
         return row
+
+    async def _next_item(self) -> Any:
+        item_ready: asyncio.Future[Any] = self._loop.create_future()
+        loop_thread = threading.get_ident()
+
+        def _resolve(item: Any) -> None:
+            # Cancelled by a caller that stopped waiting, which the core cannot know.
+            if not item_ready.done():
+                item_ready.set_result(item)
+
+        def _on_item(item: Any) -> None:
+            if threading.get_ident() == loop_thread:
+                # Answered from the read-ahead inside request_row, so no wakeup is needed.
+                _resolve(item)
+                return
+            try:
+                self._loop.call_soon_threadsafe(_resolve, item)
+            except RuntimeError:
+                # The loop closed with the row requested, so nothing is waiting for it.
+                pass
+
+        self._stream.request_row(_on_item)
+        if item_ready.done():
+            # A done future does not yield, so a reader that keeps up would hold the loop.
+            await asyncio.sleep(0)
+        return await item_ready
 
     def final_metadata(self) -> FinalMetadataT | None:
         return self._stream.final_metadata()

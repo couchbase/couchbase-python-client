@@ -227,6 +227,144 @@ class ClassicAsyncStreamingExecutorUnitTests:
         on_response(True)
 
 
+class _RowStream:
+    # The binding's query row stream: each request is held until the test answers it, from a
+    # thread of its own as the core's IO thread would.
+
+    def __init__(self) -> None:
+        self.waiting: Any = None
+        self.requests = 0
+        self.cancel_calls = 0
+        self.core_span = 'core-span'
+
+    def request_row(self, callback: Any) -> None:
+        self.requests += 1
+        self.waiting = callback
+
+    def answer_from_a_core_thread(self, item: Any) -> None:
+        callback, self.waiting = self.waiting, None
+        thread = threading.Thread(target=callback, args=(item,))
+        thread.start()
+        thread.join()
+
+    def cancel(self) -> None:
+        self.cancel_calls += 1
+
+
+class _ReadAheadStream(_RowStream):
+    # Answers inside request_row, on the caller's thread, as a row already read ahead is.
+
+    def request_row(self, callback: Any) -> None:
+        self.requests += 1
+        callback(b'{"a": 1}')
+
+
+class _RowStreamConnection:
+
+    def __init__(self, row_stream: _RowStream) -> None:
+        self.row_stream = row_stream
+        self.buffered_calls = 0
+
+    def pycbc_query_stream(self, **kwargs: Any) -> _RowStream:
+        return self.row_stream
+
+    def pycbc_query(self, **kwargs: Any) -> Any:
+        self.buffered_calls += 1
+        raise AssertionError('an adhoc query streams row_stream')
+
+
+def _row_stream_rows() -> tuple[AsyncRowIterator[Any, Any], _RowStream, _RowStreamConnection]:
+    row_stream = _RowStream()
+    connection = _RowStreamConnection(row_stream)
+    executor = ClassicAsyncStreamingExecutor(cast(pycbc_connection, connection),
+                                             QueryStreamSpec({'statement': 'q'},
+                                                             DefaultJsonSerializer(),
+                                                             stream_rows=True),
+                                             asyncio.get_running_loop())
+    return AsyncRowIterator(executor), row_stream, connection
+
+
+async def _until_requested(row_stream: _RowStream) -> None:
+    while row_stream.waiting is None:
+        await asyncio.sleep(0)
+
+
+class ClassicAsyncRowStreamUnitTests:
+
+    @pytest.mark.asyncio
+    async def test_each_row_is_awaited_without_blocking_the_loop(self) -> None:
+        rows, row_stream, connection = _row_stream_rows()
+        task = asyncio.ensure_future(rows.__anext__())
+        await _until_requested(row_stream)
+        # The loop keeps running while the row is outstanding.
+        await asyncio.sleep(0.01)
+        assert task.done() is False
+        row_stream.answer_from_a_core_thread(b'{"a": 1}')
+        assert await asyncio.wait_for(task, 5) == {'a': 1}
+        assert row_stream.requests == 1
+        assert connection.buffered_calls == 0
+
+    @pytest.mark.asyncio
+    async def test_a_read_ahead_row_yields_to_the_loop_without_a_wakeup(
+            self, monkeypatch: pytest.MonkeyPatch) -> None:
+        rows, row_stream, connection = _row_stream_rows()
+        connection.row_stream = _ReadAheadStream()
+        ticks = 0
+
+        async def _ticker() -> None:
+            nonlocal ticks
+            while True:
+                ticks += 1
+                await asyncio.sleep(0)
+
+        def _no_wakeup(*args: Any) -> None:
+            raise AssertionError('a row answered on the loop thread needs no wakeup')
+
+        ticker = asyncio.ensure_future(_ticker())
+        await asyncio.sleep(0)
+        start = ticks
+        monkeypatch.setattr(asyncio.get_running_loop(), 'call_soon_threadsafe', _no_wakeup)
+        try:
+            assert [await rows.__anext__() for _ in range(3)] == [{'a': 1}] * 3
+        finally:
+            ticker.cancel()
+        assert ticks - start >= 3
+
+    @pytest.mark.asyncio
+    async def test_the_final_item_ends_the_iteration(self) -> None:
+        rows, row_stream, _ = _row_stream_rows()
+        task = asyncio.ensure_future(rows.__anext__())
+        await _until_requested(row_stream)
+        row_stream.answer_from_a_core_thread(SimpleNamespace(raw_result={'metadata': None}))
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(task, 5)
+        assert rows.done_streaming is True
+        assert row_stream.cancel_calls == 0
+
+    @pytest.mark.asyncio
+    async def test_a_core_error_is_raised_mapped_and_cancels(self) -> None:
+        rows, row_stream, _ = _row_stream_rows()
+        task = asyncio.ensure_future(rows.__anext__())
+        await _until_requested(row_stream)
+        row_stream.answer_from_a_core_thread(_CoreError(2, 'request_canceled'))
+        with pytest.raises(RequestCanceledException):
+            await asyncio.wait_for(task, 5)
+        assert row_stream.cancel_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_cancelling_the_waiting_task_cancels_the_stream(self) -> None:
+        rows, row_stream, _ = _row_stream_rows()
+        task = asyncio.ensure_future(rows.__anext__())
+        await _until_requested(row_stream)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert row_stream.cancel_calls == 1
+        # The core's late answer finds nothing waiting.
+        row_stream.answer_from_a_core_thread(None)
+        await asyncio.sleep(0)
+
+
 class _CoreError(pycbc_exception):
 
     def __init__(self, err: int, strerror: str) -> None:

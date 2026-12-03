@@ -136,6 +136,7 @@ class AsyncScopeImpl:
               statement: str,
               *options: QueryOptions | JSONType,
               **kwargs: Any) -> AsyncQueryResult:
+        stream_rows = bool(kwargs.pop('_stream_rows', False))
         obs_handler = ObservableRequestHandler(Op.Query, self.observability_instruments)
         req = self._request_builder.build_query_request(statement, obs_handler, *options, **kwargs)
         self._client_adapter._ensure_not_closed()
@@ -147,7 +148,9 @@ class AsyncScopeImpl:
         # couchbase::core::timeout_defaults::query_timeout when the streaming object is created in the bindings.
         streaming_timeout = self.streaming_timeouts.get('query_timeout', None)
         executor = ClassicAsyncStreamingExecutor(self.connection,
-                                                 QueryStreamSpec(req.n1ql_query.params, self.default_serializer),
+                                                 QueryStreamSpec(req.n1ql_query.params,
+                                                                 self.default_serializer,
+                                                                 stream_rows=stream_rows),
                                                  self.loop,
                                                  obs_handler=req.obs_handler,
                                                  streaming_timeout=streaming_timeout)

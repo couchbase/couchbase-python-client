@@ -32,12 +32,16 @@
 #include <future>
 #include <list>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 #include <utility>
 
 namespace pycbc
 {
+
+class query_row_source;
+class query_stream_bridge;
 
 class Connection
 {
@@ -82,6 +86,9 @@ public:
   template<typename Request>
   PyObject* execute_streaming_op(PyObject* kwargs);
 
+  // Streams an adhoc query row by row; defined in query_stream.cxx.
+  PyObject* execute_query_stream_op(PyObject* kwargs);
+
   template<typename Request>
   PyObject* execute_mgmt_op(PyObject* kwargs);
 
@@ -119,6 +126,14 @@ private:
   std::list<std::thread> io_threads_;
 
   bool connected_;
+
+  // Builds a stream's final item the same way the buffered path does.
+  friend class query_row_source;
+
+  std::mutex query_streams_mutex_;
+  std::list<std::weak_ptr<query_stream_bridge>> query_streams_;
+  void track_query_stream(const std::shared_ptr<query_stream_bridge>& bridge);
+  void cancel_query_streams();
 
   void handle_connection_operation_callback(
     std::error_code ec,

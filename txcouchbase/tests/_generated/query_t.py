@@ -560,6 +560,13 @@ class QueryTestSuite(SuiteRequirements):
         cb_env.assert_rows_exact(result, 1)
 
 
+ROW_STREAM_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 1000) AS d'
+# Large enough that the server is still sending when the stream is abandoned.
+ROW_STREAM_LARGE_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 100000) AS d'
+# The server sends 500 rows before ABORT() fails the request.
+ROW_STREAM_ABORT_STATEMENT = "SELECT RAW CASE WHEN d < 500 THEN d ELSE ABORT('boom') END FROM ARRAY_RANGE(0, 1000) AS d"
+
+
 class QueryCollectionTests(QueryCollectionTestSuite):
 
     @pytest.fixture(scope='class', autouse=True)

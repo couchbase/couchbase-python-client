@@ -731,6 +731,15 @@ pycbc_connection__query__(pycbc_connection* self, PyObject* args, PyObject* kwar
 }
 
 static PyObject*
+pycbc_connection__query_stream__(pycbc_connection* self, PyObject* args, PyObject* kwargs)
+{
+  if (!validate_connection_and_args(self, args, kwargs, "query_stream")) {
+    return nullptr;
+  }
+  return self->conn->execute_query_stream_op(kwargs);
+}
+
+static PyObject*
 pycbc_connection__search_query__(pycbc_connection* self, PyObject* args, PyObject* kwargs)
 {
   if (!validate_connection_and_args(self, args, kwargs, "search")) {
@@ -1887,6 +1896,10 @@ static PyMethodDef pycbc_connection_methods[] = {
     (PyCFunction)pycbc_connection__query__,
     METH_VARARGS | METH_KEYWORDS,
     PyDoc_STR("HTTP query operation") },
+  { "pycbc_query_stream",
+    (PyCFunction)pycbc_connection__query_stream__,
+    METH_VARARGS | METH_KEYWORDS,
+    PyDoc_STR("HTTP query operation, streamed row by row") },
   { "pycbc_search_query",
     (PyCFunction)pycbc_connection__search_query__,
     METH_VARARGS | METH_KEYWORDS,

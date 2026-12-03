@@ -19,6 +19,10 @@ The core buffers a whole response before the first row is read, sends a failed r
 value in the stream rather than by raising, ends the rows with ``None``, and sends the final
 metadata as one more item after it.  A request given a callback is called back once all of it is
 queued.  The asyncio and Twisted executors are in each package's ``protocol.classic._streaming``.
+
+A service that can stream rows (an adhoc query) instead hands out items as they arrive: a row's
+bytes, the error, the final item, or ``None`` once cancelled.  The blocking executor takes them in
+batches, waiting in the core without the GIL; the asyncio executor asks for one per callback.
 """
 
 from __future__ import annotations
@@ -53,11 +57,17 @@ from couchbase.serializer import Serializer
 
 if TYPE_CHECKING:
     from couchbase.common._observability.handler import OpAttributeOptions
-    from couchbase.protocol.classic._pycbc_core import pycbc_connection, pycbc_streamed_result
+    from couchbase.protocol.classic._pycbc_core import (pycbc_connection,
+                                                        pycbc_query_stream,
+                                                        pycbc_streamed_result)
 
 _T = TypeVar('_T')
 _RowT_co = TypeVar('_RowT_co', covariant=True)
 _FinalMetadataT_co = TypeVar('_FinalMetadataT_co', covariant=True)
+
+# How long a blocking wait sleeps between checks, so a Ctrl-C is seen on every platform.
+_ROW_WAIT_SLICE = 0.25
+_NO_ITEM = object()
 
 
 def next_core_row(streaming_result: Iterator[_T | PycbcCoreException | None],
@@ -82,6 +92,10 @@ class ClassicStreamSpec(ABC, Generic[_RowT_co, _FinalMetadataT_co]):
     @abstractmethod
     def binding_call(self, connection: pycbc_connection) -> Callable[..., pycbc_streamed_result[Any]]:
         """The binding method that starts this service's stream."""
+
+    def row_stream_binding_call(self, connection: pycbc_connection) -> Callable[..., pycbc_query_stream] | None:
+        """The binding method that streams rows as they arrive, or ``None`` if this request is buffered."""
+        return None
 
     @abstractmethod
     def binding_kwargs(self) -> dict[str, Any]:
@@ -111,18 +125,26 @@ class ClassicStream(Generic[RowT, FinalMetadataT]):
                  spec: ClassicStreamSpec[RowT, FinalMetadataT],
                  *,
                  obs_handler: ObservableRequestHandler | None = None,
-                 streaming_timeout: Any = None) -> None:
+                 streaming_timeout: Any = None,
+                 allow_row_stream: bool = True) -> None:
         self._connection = connection
         self._spec = spec
         self._obs_handler = obs_handler
         self._streaming_timeout = streaming_timeout
+        self._row_stream_call = spec.row_stream_binding_call(connection) if allow_row_stream else None
         self._streamed_result: pycbc_streamed_result[Any] | None = None
+        self._row_stream: pycbc_query_stream | None = None
         self._final_metadata: FinalMetadataT | None = None
         self._submitted = False
         self._span_ended = False
 
+    @property
+    def streams_rows(self) -> bool:
+        """Whether rows are read as they arrive, rather than from a buffered response."""
+        return self._row_stream_call is not None
+
     def submit(self, callback: Callable[[Any], None] | None = None) -> None:
-        """Send the request.  The core calls ``callback``, if given, once the response is queued."""
+        """Send the request.  A buffered core calls ``callback``, if given, once the response is queued."""
         self._submitted = True
         kwargs = self._spec.binding_kwargs()
         # The handler creates the span, so the spans the caller gave are its parents, not arguments.
@@ -135,11 +157,12 @@ class ClassicStream(Generic[RowT, FinalMetadataT]):
             attrs['use_now_as_start_time'] = True
             self._obs_handler.create_http_span(**attrs)
 
-        streaming_timeout = kwargs.get('timeout', self._streaming_timeout)
-        if streaming_timeout:
-            kwargs['streaming_timeout'] = streaming_timeout
-        if callback:
-            kwargs['callback'] = callback
+        if self._row_stream_call is None:
+            streaming_timeout = kwargs.get('timeout', self._streaming_timeout)
+            if streaming_timeout:
+                kwargs['streaming_timeout'] = streaming_timeout
+            if callback:
+                kwargs['callback'] = callback
 
         if self._obs_handler:
             # TODO(PYCBC-1746): Update once legacy tracing logic is removed
@@ -150,7 +173,32 @@ class ClassicStream(Generic[RowT, FinalMetadataT]):
             else:
                 kwargs['wrapper_span_name'] = self._obs_handler.wrapper_span_name
 
-        self._streamed_result = self._spec.binding_call(self._connection)(**kwargs)
+        if self._row_stream_call is not None:
+            self._row_stream = self._row_stream_call(**kwargs)
+        else:
+            self._streamed_result = self._spec.binding_call(self._connection)(**kwargs)
+
+    def request_row(self, callback: Callable[[Any], None]) -> None:
+        """Ask a row stream for its next item.  ``callback`` may run before this returns, or on an IO thread."""
+        if self._row_stream is None:
+            raise InternalSDKException('The streaming request was not submitted.')
+        self._row_stream.request_row(callback)
+
+    def take_rows(self, timeout: float) -> list[Any] | None:
+        """A row stream's rows read ahead, waiting up to ``timeout``; ``None`` if none arrived in time."""
+        if self._row_stream is None:
+            raise InternalSDKException('The streaming request was not submitted.')
+        return self._row_stream.take_rows(timeout)
+
+    def accept(self, item: Any, stop: type[Exception]) -> RowT:
+        """A row stream's item as a row, or its error raised, or ``stop`` once it has ended."""
+        if isinstance(item, bytes):
+            return self._spec.decode_row(item)
+        if isinstance(item, PycbcCoreException):
+            raise ErrorMapper.build_exception(item)
+        if item is not None:
+            self._final_metadata = self._decode_final_metadata(item)
+        raise stop
 
     def fetch(self, stop: type[Exception]) -> RowT:
         """The next row, reading the final metadata and raising ``stop`` after the last.
@@ -174,33 +222,50 @@ class ClassicStream(Generic[RowT, FinalMetadataT]):
         if self._span_ended or not self._submitted:
             return
         self._span_ended = True
-        if self._obs_handler and self._streamed_result is None:
+        core_result = self._row_stream if self._row_stream is not None else self._streamed_result
+        if self._obs_handler and core_result is None:
             # The binding raised, so there is no core span to end the span with.
             self._obs_handler.__exit__(type(exc) if exc is not None else None, exc, None)
-        elif self._obs_handler and self._streamed_result:
+        elif self._obs_handler and core_result is not None:
             self._obs_handler.process_meter_end(exc_val=exc)
             # TODO(PYCBC-1746): Update once legacy tracing logic is removed
             if self._obs_handler.is_legacy_tracer:
                 # the handler knows how to handle this legacy situation (essentially just ends the span)
                 self._obs_handler.process_core_span(None)
-            elif hasattr(self._streamed_result, 'core_span'):
-                self._obs_handler.process_core_span(self._streamed_result.core_span, exc_val=exc)
+            elif hasattr(core_result, 'core_span'):
+                self._obs_handler.process_core_span(core_result.core_span, exc_val=exc)
 
     def cancel(self) -> None:
         """Unblock a read still waiting on the core, rather than wait for the whole server-side operation.
 
         Only an error or a close cancels, so a drained stream keeps its final item.
         """
+        if self._row_stream is not None:
+            self._row_stream.cancel()
         if self._streamed_result is not None:
             self._streamed_result.cancel()
 
-    def _read_final_metadata(self) -> FinalMetadataT | None:
+    def __del__(self) -> None:
+        # An abandoned stream (early break, no close) is ended as close() would, so its span and meter end.
+        # cancel() first, so the core span is set on the handle before end_span reads it.
         try:
-            response = next(self._require_streamed_result(), None)
-            if isinstance(response, PycbcCoreException):
-                raise ErrorMapper.build_exception(response)
-            if response is None:
-                raise InternalSDKException('The stream ended without its final item.')
+            if self._span_ended or not self._submitted:
+                return
+            self.cancel()
+            self.end_span(None)
+        except Exception:  # nosec
+            pass
+
+    def _read_final_metadata(self) -> FinalMetadataT | None:
+        response = next(self._require_streamed_result(), None)
+        if isinstance(response, PycbcCoreException):
+            raise ErrorMapper.build_exception(response)
+        if response is None:
+            raise InternalSDKException('The stream ended without its final item.')
+        return self._decode_final_metadata(response)
+
+    def _decode_final_metadata(self, response: Any) -> FinalMetadataT | None:
+        try:
             return self._spec.decode_final_metadata(response.raw_result)
         except CouchbaseException:
             raise
@@ -214,7 +279,10 @@ class ClassicStream(Generic[RowT, FinalMetadataT]):
 
 
 class ClassicStreamingExecutor(StreamingExecutor[RowT, FinalMetadataT]):
-    """Classic's blocking executor: each read waits on the core, the GIL released."""
+    """Classic's blocking executor: each read waits on the core, the GIL released.
+
+    A row stream's rows come in batches, so the core's IO thread never waits on the GIL for them.
+    """
 
     def __init__(self,
                  connection: pycbc_connection,
@@ -223,21 +291,36 @@ class ClassicStreamingExecutor(StreamingExecutor[RowT, FinalMetadataT]):
                  obs_handler: ObservableRequestHandler | None = None,
                  streaming_timeout: Any = None,
                  callback: Callable[[Any], None] | None = None) -> None:
+        # Only txcouchbase passes a callback, and it does not support row streaming, so it stays buffered.
         self._stream = ClassicStream(connection,
                                      spec,
                                      obs_handler=obs_handler,
-                                     streaming_timeout=streaming_timeout)
-        # Twisted's: it hands out the rows only once the core has called it.
+                                     streaming_timeout=streaming_timeout,
+                                     allow_row_stream=callback is None)
         self._callback = callback
+        self._batch: Iterator[Any] = iter(())
 
     def submit(self) -> None:
         self._stream.submit(self._callback)
 
     def next_row(self) -> RowT:
+        if self._stream.streams_rows:
+            # A row stream ends its span at its terminal, through finalize.
+            return self._stream.accept(self._wait_for_item(), StopIteration)
         row = self._stream.fetch(StopIteration)
         # The first row is the earliest point the buffered core is known to have answered.
         self._stream.end_span(None)
         return row
+
+    def _wait_for_item(self) -> Any:
+        item = next(self._batch, _NO_ITEM)
+        while item is _NO_ITEM:
+            # The wait returns each slice, so a Ctrl-C is seen on every platform.
+            batch = self._stream.take_rows(_ROW_WAIT_SLICE)
+            if batch is not None:
+                self._batch = iter(batch)
+                item = next(self._batch)
+        return item
 
     def final_metadata(self) -> FinalMetadataT | None:
         return self._stream.final_metadata()
@@ -251,12 +334,19 @@ class ClassicStreamingExecutor(StreamingExecutor[RowT, FinalMetadataT]):
 
 class QueryStreamSpec(ClassicStreamSpec[Any, QueryMetaData]):
 
-    def __init__(self, params: dict[str, Any], default_serializer: Serializer) -> None:
+    def __init__(self, params: dict[str, Any], default_serializer: Serializer, stream_rows: bool = False) -> None:
         self._params = params
         self._serializer: Serializer = params.get('serializer', None) or default_serializer
+        self._stream_rows = stream_rows
 
     def binding_call(self, connection: pycbc_connection) -> Callable[..., pycbc_streamed_result[Any]]:
         return connection.pycbc_query
+
+    def row_stream_binding_call(self, connection: pycbc_connection) -> Callable[..., pycbc_query_stream] | None:
+        # Buffered unless the internal _stream_rows kwarg asks otherwise; a prepared query always is.
+        if not self._stream_rows or self._params.get('adhoc', True) is False:
+            return None
+        return connection.pycbc_query_stream
 
     def binding_kwargs(self) -> dict[str, Any]:
         return dict(self._params)

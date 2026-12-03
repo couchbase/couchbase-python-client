@@ -87,6 +87,17 @@ class pycbc_streamed_result(Generic[T]):
     def is_cancelled(self) -> bool: ...
 
 
+class pycbc_query_stream:
+
+    core_span: Any | None
+
+    def request_row(self, callback: Callable[[bytes | pycbc_result[Any] | pycbc_exception | None], None]) -> None: ...
+
+    def take_rows(self, timeout: float) -> list[bytes | pycbc_result[Any] | pycbc_exception | None] | None: ...
+
+    def cancel(self) -> None: ...
+
+
 class pycbc_scan_iterator(Generic[T]):
 
     def __iter__(self) -> pycbc_scan_iterator[T]: ...
@@ -594,6 +605,9 @@ class pycbc_connection:
         ...
 
     def pycbc_query(self, **kwargs: Unpack[CppTypes.CppQueryRequest]) -> pycbc_streamed_result[Any]:
+        ...
+
+    def pycbc_query_stream(self, **kwargs: Unpack[CppTypes.CppQueryRequest]) -> pycbc_query_stream:
         ...
 
     def pycbc_search_query(self, **kwargs: Unpack[CppTypes.CppSearchRequest]) -> pycbc_streamed_result[Any]:

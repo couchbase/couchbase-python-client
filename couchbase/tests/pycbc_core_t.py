@@ -55,6 +55,7 @@ _CORE_TYPES = [
               _CYCLES),
     _CoreType('pycbc_kv_request', True, {}, _CYCLES),
     _CoreType('pycbc_logger', True, {}, _CYCLES),
+    _CoreType('pycbc_query_stream', False, {}, _CYCLES),
     _CoreType('pycbc_result', False, {}, _CYCLES),
     _CoreType('pycbc_scan_iterator', False, {}, _CYCLES),
     _CoreType('pycbc_streamed_result', False, {}, _CYCLES),
@@ -71,6 +72,7 @@ _NON_SPEC_TYPES = frozenset(['transaction_operations'])
 # request builder to fill in.
 _INITIALIZED_MEMBERS = [
     ('pycbc_exception', ('core_span', 'start_time', 'end_time')),
+    ('pycbc_query_stream', ('core_span',)),
     ('pycbc_result', ('core_span', 'start_time', 'end_time')),
     ('pycbc_streamed_result', ('core_span', 'start_time', 'end_time')),
 ]

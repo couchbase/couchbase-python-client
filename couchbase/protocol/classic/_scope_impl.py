@@ -125,6 +125,7 @@ class ScopeImpl:
               statement: str,
               *options: QueryOptions | JSONType,
               **kwargs: Any) -> QueryResult:
+        stream_rows = bool(kwargs.pop('_stream_rows', False))
         obs_handler = ObservableRequestHandler(Op.Query, self.observability_instruments)
         req = self._request_builder.build_query_request(statement, obs_handler, *options, **kwargs)
         self._client_adapter._ensure_not_closed()
@@ -137,7 +138,8 @@ class ScopeImpl:
         streaming_timeout = self.streaming_timeouts.get('query_timeout', None)
         return QueryResult(RowIterator(ClassicStreamingExecutor(self.connection,
                                                                 QueryStreamSpec(req.n1ql_query.params,
-                                                                                self.default_serializer),
+                                                                                self.default_serializer,
+                                                                                stream_rows=stream_rows),
                                                                 obs_handler=req.obs_handler,
                                                                 streaming_timeout=streaming_timeout)))
 
