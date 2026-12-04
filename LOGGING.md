@@ -401,6 +401,26 @@ enable_protocol_logger_to_save_network_traffic_to_file('/tmp/protocol.log')
 
 ## Troubleshooting
 
+### "Couchbase SDK logging is not configured" Warning
+
+**Warning:**
+```
+CouchbaseLoggingWarning: Couchbase SDK logging is not configured, which limits what Couchbase Support can diagnose. ...
+```
+
+**Cause:** The first cluster was created without `PYCBC_LOG_LEVEL` set and without a prior call to `configure_logging()`. The SDK's native core logs nothing in that case, even if your application has configured Python logging. The warning is emitted once per process.
+
+**Solution:** Enable SDK logging with either approach above, before creating the cluster. To keep logging off deliberately, filter the warning:
+
+```python
+import warnings
+from couchbase.warnings import CouchbaseLoggingWarning
+
+warnings.filterwarnings('ignore', category=CouchbaseLoggingWarning)
+```
+
+---
+
 ### "Cannot create logger" Error
 
 **Error:**

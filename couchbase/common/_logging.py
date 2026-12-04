@@ -56,11 +56,15 @@ from __future__ import annotations
 
 import logging
 import os
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
+from couchbase.common._supportability import _caller_stacklevel
 from couchbase.common.exceptions import InvalidArgumentException
+from couchbase.common.protocol import CouchbaseProtocol
+from couchbase.common.warnings import CouchbaseLoggingWarning
 
 LOGGER_NAME = 'couchbase'
 LOG_LEVEL_ENV_VAR = 'PYCBC_LOG_LEVEL'
@@ -96,6 +100,8 @@ _LOG_FORMAT = ' '.join([
     '- %(message)s',
 ])
 _LOG_DATE_FORMAT = '%Y-%m-%d %H:%M:%S'
+
+_LOGGING_DOCS_URL = 'https://docs.couchbase.com/sdk-api/couchbase-python-client/logging_and_telemetry.html'
 
 
 @dataclass(frozen=True)
@@ -171,6 +177,8 @@ class CoreLogRouter:
         self._pending_route: tuple[logging.Logger, int] | None = None
         self._pending_protocol_logger: str | None = None
         self._protocols_without_core: list[str] = []
+        self._routed = False
+        self._checked_unconfigured = False
 
     def register(self, backend: CoreLogBackend) -> None:
         if self._backend is not None:
@@ -199,10 +207,37 @@ class CoreLogRouter:
                                 'variable are not set if using configure_logging.'))
         if self._backend is not None:
             self._backend.route_to(logger, level)
+            self._routed = True
             return
         if self._pending_route is not None:
             raise RuntimeError('Cannot create logger.  configure_logging has already been called.')
         self._pending_route = (logger, level)
+        self._routed = True
+
+    def warn_if_unconfigured(self, protocol: CouchbaseProtocol) -> None:
+        # Checked once, at the first cluster, since applications often configure logging after import.
+        if self._checked_unconfigured:
+            return
+        remedy = self._unconfigured_remedy(protocol)
+        if remedy is not None:
+            msg = ('Couchbase SDK logging is not configured, which limits what Couchbase Support can diagnose. '
+                   f'To enable it, {remedy}; see {_LOGGING_DOCS_URL}. '
+                   'To silence this warning, filter CouchbaseLoggingWarning.')
+            warnings.warn(msg, CouchbaseLoggingWarning, stacklevel=_caller_stacklevel())
+        # Set after warn() so a warning raised as an error is raised again by the next cluster.
+        self._checked_unconfigured = True
+
+    def _unconfigured_remedy(self, protocol: CouchbaseProtocol) -> str | None:
+        if self._env is not None:
+            return None
+        if protocol is CouchbaseProtocol.CLASSIC:
+            # The native core logs nothing unless asked, whatever handlers the application has.
+            if self._routed:
+                return None
+            return f'set {LOG_LEVEL_ENV_VAR} or call couchbase.configure_logging() before connecting'
+        if logging.getLogger(LOGGER_NAME).hasHandlers():
+            return None
+        return f"set {LOG_LEVEL_ENV_VAR} or add a handler to the '{LOGGER_NAME}' logger"
 
     def enable_protocol_logger(self, filename: str) -> None:
         # The native core takes any string without a NUL; checking here keeps the error at the call
@@ -241,6 +276,12 @@ def register_protocol_without_core_logging(protocol: str) -> None:
     """**INTERNAL** Called by a protocol with no native core logging when it loads, so a protocol logger
     request it cannot honor is reported rather than silently held."""
     _ROUTER.register_protocol_without_core(protocol)
+
+
+def warn_if_logging_unconfigured(protocol: CouchbaseProtocol) -> None:
+    """**INTERNAL** Called as each cluster is created.  Warns once per process when the SDK would log nothing
+    a support case could use."""
+    _ROUTER.warn_if_unconfigured(protocol)
 
 
 def configure_logging(name: str, level: int = logging.INFO, parent_logger: logging.Logger | None = None) -> None:

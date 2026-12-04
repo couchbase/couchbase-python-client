@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from twisted.internet.defer import Deferred
 
+from couchbase.common._logging import warn_if_logging_unconfigured
 from couchbase.common._registry import TX_CLUSTER, resolve
 from couchbase.common.protocol import CouchbaseProtocol
 from couchbase.options import (DiagnosticsOptions,
@@ -77,7 +78,9 @@ class Cluster:
     """
 
     def __init__(self, connstr: str, *options: ClusterOptions, **kwargs: Unpack[ClusterKwargs]) -> None:
-        impl = resolve(TX_CLUSTER, CouchbaseProtocol.from_connstr(connstr))
+        protocol = CouchbaseProtocol.from_connstr(connstr)
+        warn_if_logging_unconfigured(protocol)
+        impl = resolve(TX_CLUSTER, protocol)
         self._impl: TxClusterInterface = impl(connstr, *options, **kwargs)
 
     @property

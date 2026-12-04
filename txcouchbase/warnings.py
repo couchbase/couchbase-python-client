@@ -22,11 +22,13 @@ package.
 __all__ = [
     'CouchbaseApplicabilityWarning',
     'CouchbaseDeprecationWarning',
+    'CouchbaseLoggingWarning',
     'CouchbaseOptionWarning',
     'CouchbaseWarning',
 ]
 
 from couchbase.common.warnings import CouchbaseApplicabilityWarning  # noqa: F401
 from couchbase.common.warnings import CouchbaseDeprecationWarning  # noqa: F401
+from couchbase.common.warnings import CouchbaseLoggingWarning  # noqa: F401
 from couchbase.common.warnings import CouchbaseOptionWarning  # noqa: F401
 from couchbase.common.warnings import CouchbaseWarning  # noqa: F401

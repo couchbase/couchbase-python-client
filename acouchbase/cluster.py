@@ -40,6 +40,7 @@ from acouchbase.transactions import Transactions
 from couchbase.auth import (CertificateAuthenticator,
                             JwtAuthenticator,
                             PasswordAuthenticator)
+from couchbase.common._logging import warn_if_logging_unconfigured
 from couchbase.common._registry import ASYNC_CLUSTER, resolve
 from couchbase.common.protocol import CouchbaseProtocol
 from couchbase.result import (ClusterInfoResult,
@@ -107,7 +108,9 @@ class AsyncCluster:
                  *options: ClusterOptions,
                  loop: AbstractEventLoop | None = None,
                  **kwargs: Unpack[ClusterKwargs]) -> None:
-        impl = resolve(ASYNC_CLUSTER, CouchbaseProtocol.from_connstr(connstr))
+        protocol = CouchbaseProtocol.from_connstr(connstr)
+        warn_if_logging_unconfigured(protocol)
+        impl = resolve(ASYNC_CLUSTER, protocol)
         self._impl: AsyncClusterInterface = impl(connstr, *options, loop=loop, **kwargs)
 
     @property

@@ -23,6 +23,10 @@ python_classes = [
 python_files = [
     "*_t.py"
 ]
+# The suite runs without SDK logging by default; matched by message so pytest need not import the SDK.
+filterwarnings = [
+    "ignore:Couchbase SDK logging is not configured:UserWarning",
+]
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 markers = [

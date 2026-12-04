@@ -27,7 +27,10 @@ logging calls :func:`couchbase.configure_logging` instead.  The two cannot be co
     An unrecognized value logs a warning and uses ``info``.
 
     Unset or empty, the native core does not log, the SDK's Python loggers are left to the
-    application's logging configuration, and the other logging variables are ignored.
+    application's logging configuration, and the other logging variables are ignored.  Unless
+    :func:`couchbase.configure_logging` is called, the first cluster created then emits
+    :class:`~couchbase.warnings.CouchbaseLoggingWarning`.  ``off`` also prevents the warning, but it
+    turns off the SDK's Python loggers too.
 
     Without :envvar:`PYCBC_LOG_FILE`, the native core logs to standard error.  The ``couchbase`` Python
     logger gets the same level.  If the application has already configured a handler that would

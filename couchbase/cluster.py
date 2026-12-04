@@ -27,6 +27,7 @@ from couchbase.auth import (CertificateAuthenticator,
                             PasswordAuthenticator)
 from couchbase.bucket import Bucket
 from couchbase.common import options
+from couchbase.common._logging import warn_if_logging_unconfigured
 from couchbase.common._registry import CLUSTER, resolve
 from couchbase.common._supportability import Supportability
 from couchbase.common.protocol import CouchbaseProtocol
@@ -90,7 +91,9 @@ class Cluster:
     """
 
     def __init__(self, connstr: str, *options: options.ClusterOptions, **kwargs: Unpack[options.ClusterKwargs]) -> None:
-        impl = resolve(CLUSTER, CouchbaseProtocol.from_connstr(connstr))
+        protocol = CouchbaseProtocol.from_connstr(connstr)
+        warn_if_logging_unconfigured(protocol)
+        impl = resolve(CLUSTER, protocol)
         self._impl: ClusterInterface = impl(connstr, *options, **kwargs)
 
     @property

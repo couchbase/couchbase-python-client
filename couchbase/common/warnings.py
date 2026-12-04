@@ -18,6 +18,7 @@ from __future__ import annotations
 __all__ = [
     'CouchbaseApplicabilityWarning',
     'CouchbaseDeprecationWarning',
+    'CouchbaseLoggingWarning',
     'CouchbaseOptionWarning',
     'CouchbaseWarning',
 ]
@@ -56,4 +57,12 @@ class CouchbaseApplicabilityWarning(CouchbaseWarning):
 
     Separate from :class:`~couchbase.warnings.CouchbaseOptionWarning` so that configuration shared
     between protocols can silence this one and still hear about a misspelled key.
+    """
+
+
+class CouchbaseLoggingWarning(CouchbaseWarning):
+    """The SDK's logging is not configured, so a support case would have no SDK logs to work from.
+
+    Emitted once per process, when the first cluster is created.  Setting :envvar:`PYCBC_LOG_LEVEL`,
+    including to ``off``, or calling :func:`couchbase.configure_logging` before then prevents it.
     """

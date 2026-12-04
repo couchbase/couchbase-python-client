@@ -12,6 +12,9 @@ Warnings
 .. autoexception:: CouchbaseDeprecationWarning
    :members:
 
+.. autoexception:: CouchbaseLoggingWarning
+   :members:
+
 .. autoexception:: CouchbaseOptionWarning
    :members:
 

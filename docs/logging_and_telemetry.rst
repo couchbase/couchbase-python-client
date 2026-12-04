@@ -50,6 +50,26 @@ log at:
 It can be called before or after the first cluster connects, and raises ``RuntimeError`` when
 :envvar:`PYCBC_LOG_LEVEL` is set.
 
+When neither is used
+--------------------
+
+Without SDK logs, Couchbase Support has little to work from when a problem needs investigating.  So
+when the first cluster is created, if :envvar:`PYCBC_LOG_LEVEL` is not set and
+:func:`~couchbase.configure_logging` has not been called, the SDK emits a
+:class:`~couchbase.warnings.CouchbaseLoggingWarning`, once per process.  Python shows it on standard
+error.  Over the ``couchbase2://`` protocol, which has no native core, a handler that receives the
+``couchbase`` logger's records prevents it too.
+
+An application that has decided to run without SDK logs can filter the warning:
+
+.. code-block:: python
+
+    import warnings
+
+    from couchbase.warnings import CouchbaseLoggingWarning
+
+    warnings.filterwarnings('ignore', category=CouchbaseLoggingWarning)
+
 Redaction
 ---------
 

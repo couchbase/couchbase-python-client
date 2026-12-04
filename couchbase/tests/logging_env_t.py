@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 import logging
 import pathlib
+import warnings
 from collections.abc import Generator
 from typing import cast
 
@@ -29,6 +30,8 @@ from couchbase.common._logging import (TRACE,
                                        configure_python_logging,
                                        read_env_logging)
 from couchbase.common.exceptions import InvalidArgumentException
+from couchbase.common.protocol import CouchbaseProtocol
+from couchbase.common.warnings import CouchbaseLoggingWarning
 
 _LOGGER_NAME = 'couchbase_logging_env_t'
 
@@ -57,6 +60,15 @@ def _env(**environ: str) -> EnvLogging:
 def _clear_root_handlers() -> None:
     # pytest's log capture adds its handlers to root after the fixtures have run.
     logging.getLogger().handlers.clear()
+
+
+def _unconfigured_warnings(router: CoreLogRouter, protocol: CouchbaseProtocol,
+                           calls: int = 1) -> list[warnings.WarningMessage]:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        for _ in range(calls):
+            router.warn_if_unconfigured(protocol)
+    return [w for w in caught if issubclass(w.category, CouchbaseLoggingWarning)]
 
 
 def _capture(logger: logging.Logger) -> io.StringIO:
@@ -292,3 +304,49 @@ class LoggingEnvUnitTests:
         router.enable_protocol_logger('traffic.log')
         assert first.calls == [('enable_protocol_logger', 'traffic.log')]
         assert second.calls == []
+
+    def test_unconfigured_classic_warns_once_at_the_caller(self) -> None:
+        caught = _unconfigured_warnings(CoreLogRouter(None), CouchbaseProtocol.CLASSIC, calls=2)
+        assert len(caught) == 1
+        assert caught[0].filename == __file__
+        message = str(caught[0].message)
+        assert 'PYCBC_LOG_LEVEL' in message and 'configure_logging()' in message
+
+    def test_unconfigured_warning_as_error_raises_every_time(self) -> None:
+        router = CoreLogRouter(None)
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', CouchbaseLoggingWarning)
+            for _ in range(2):
+                with pytest.raises(CouchbaseLoggingWarning):
+                    router.warn_if_unconfigured(CouchbaseProtocol.CLASSIC)
+
+    @pytest.mark.parametrize('level', ['debug', 'off'])
+    def test_env_level_prevents_the_unconfigured_warning(self, level: str) -> None:
+        router = CoreLogRouter(_env(PYCBC_LOG_LEVEL=level))
+        for protocol in CouchbaseProtocol:
+            assert _unconfigured_warnings(router, protocol) == []
+
+    @pytest.mark.parametrize('backend_first', [False, True])
+    def test_configure_logging_prevents_the_unconfigured_warning(self, backend_first: bool) -> None:
+        router = CoreLogRouter(None)
+        if backend_first:
+            router.register(_RecordingBackend())
+        router.route_to(logging.getLogger(_LOGGER_NAME), logging.INFO)
+        assert _unconfigured_warnings(router, CouchbaseProtocol.CLASSIC) == []
+
+    def test_application_handlers_do_not_prevent_the_classic_warning(self) -> None:
+        # The native core logs nothing without PYCBC_LOG_LEVEL or configure_logging.
+        _capture(logging.getLogger('couchbase'))
+        assert len(_unconfigured_warnings(CoreLogRouter(None), CouchbaseProtocol.CLASSIC)) == 1
+
+    def test_unconfigured_couchbase2_warns(self) -> None:
+        _clear_root_handlers()
+        logging.getLogger('couchbase').handlers.clear()
+        caught = _unconfigured_warnings(CoreLogRouter(None), CouchbaseProtocol.COUCHBASE2)
+        assert len(caught) == 1
+        assert "handler to the 'couchbase' logger" in str(caught[0].message)
+
+    def test_a_handler_prevents_the_couchbase2_warning(self) -> None:
+        _clear_root_handlers()
+        _capture(logging.getLogger('couchbase'))
+        assert _unconfigured_warnings(CoreLogRouter(None), CouchbaseProtocol.COUCHBASE2) == []

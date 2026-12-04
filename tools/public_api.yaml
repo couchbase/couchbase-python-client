@@ -799,6 +799,7 @@ modules:
     public:
       - CouchbaseApplicabilityWarning
       - CouchbaseDeprecationWarning
+      - CouchbaseLoggingWarning
       - CouchbaseOptionWarning
       - CouchbaseWarning
     compat: {}
@@ -1731,6 +1732,7 @@ modules:
     public:
       - CouchbaseApplicabilityWarning
       - CouchbaseDeprecationWarning
+      - CouchbaseLoggingWarning
       - CouchbaseOptionWarning
       - CouchbaseWarning
     compat: {}
@@ -2524,6 +2526,7 @@ modules:
     public:
       - CouchbaseApplicabilityWarning
       - CouchbaseDeprecationWarning
+      - CouchbaseLoggingWarning
       - CouchbaseOptionWarning
       - CouchbaseWarning
     compat: {}
@@ -3219,6 +3222,7 @@ modules:
     public:
       - CouchbaseApplicabilityWarning
       - CouchbaseDeprecationWarning
+      - CouchbaseLoggingWarning
       - CouchbaseOptionWarning
       - CouchbaseWarning
     compat: {}
