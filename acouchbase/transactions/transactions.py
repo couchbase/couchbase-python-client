@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from couchbase.logic.pycbc_core import transaction_options
     from couchbase.logic.pycbc_core.pycbc_core_types import TransactionsCapsuleType
     from couchbase.options import TransactionOptions
+    from couchbase.serializer import Serializer
     from couchbase.transcoder import Transcoder
 
 log = logging.getLogger(__name__)
@@ -91,6 +92,8 @@ class AsyncWrapper:
                             elif (return_cls is TransactionGetMultiResult
                                   or return_cls is TransactionGetMultiReplicasFromPreferredServerGroupResult):
                                 result = return_cls(res, [spec.transcoder for spec in args[0]], tc)
+                            elif return_cls is TransactionQueryResults:
+                                result = return_cls(res, self._serializer)
                             else:
                                 result = return_cls(res) if return_cls is not None else None
                             self._loop.call_soon_threadsafe(ftr.set_result, result)
@@ -139,7 +142,8 @@ class Transactions(TransactionsLogic):
             Supportability.method_param_deprecated('per_txn_config', 'transaction_options')
             opts = kwargs.pop('per_txn_config', None)
 
-        txn_result = await super().run_async(txn_logic, AttemptContext(self._txns, self._loop, self._transcoder, opts))
+        attempt_ctx = AttemptContext(self._txns, self._loop, self._transcoder, opts, self._serializer)
+        txn_result = await super().run_async(txn_logic, attempt_ctx)
         return TransactionResult(**txn_result)
 
     # TODO: make async?
@@ -162,9 +166,10 @@ class AttemptContext(AttemptContextLogic):
                  ctx,         # type: TransactionsCapsuleType
                  loop,        # type: AbstractEventLoop
                  transcoder,  # type: Transcoder
-                 opts         # type: Optional[transaction_options]
+                 opts,        # type: Optional[transaction_options]
+                 serializer=None  # type: Optional[Serializer]
                  ):
-        super().__init__(ctx, transcoder, loop, opts)
+        super().__init__(ctx, transcoder, loop, opts, serializer)
 
     @AsyncWrapper.inject_callbacks(None)
     def _new_attempt(self,

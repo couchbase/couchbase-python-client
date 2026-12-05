@@ -40,6 +40,7 @@ from couchbase.options import (TransactionConfig,
                                TransactionOptions,
                                TransactionQueryOptions,
                                TransactionReplaceOptions)
+from couchbase.serializer import DefaultJsonSerializer
 from couchbase.transactions import (TransactionGetMultiMode,
                                     TransactionGetMultiReplicasFromPreferredServerGroupMode,
                                     TransactionGetMultiReplicasFromPreferredServerGroupResult,
@@ -47,11 +48,23 @@ from couchbase.transactions import (TransactionGetMultiMode,
                                     TransactionGetMultiResult,
                                     TransactionGetMultiSpec,
                                     TransactionKeyspace,
+                                    TransactionQueryResults,
                                     TransactionResult)
 from couchbase.transcoder import RawBinaryTranscoder
 from tests.environments import CollectionType
 from tests.environments.test_environment import AsyncTestEnvironment
 from tests.test_features import EnvironmentFeatures
+
+
+class _TaggedDict(dict):
+    pass
+
+
+class _TaggingSerializer(DefaultJsonSerializer):
+    """Decodes every JSON object as a `_TaggedDict`, so a row shows which serializer read it."""
+
+    def deserialize(self, value):
+        return json.loads(value.decode('utf-8'), object_hook=_TaggedDict)
 
 
 class TransactionTestSuite:
@@ -99,6 +112,9 @@ class TransactionTestSuite:
         'test_query_inner_exc_parsing_failure',
         'test_query_mode_insert',
         'test_query_mode_remove',
+        'test_query_results_default_serializer',
+        'test_query_results_given_serializer',
+        'test_query_uses_cluster_serializer',
         'test_raw',
         'test_read_only',
         'test_remove',
@@ -893,6 +909,45 @@ class TransactionTestSuite:
         await cb_env.cluster.transactions.run(txn_logic)
         with pytest.raises(DocumentNotFoundException):
             await coll.get(key)
+
+    def test_query_results_default_serializer(self):
+        res = TransactionQueryResults(b'{"results": [{"a": 1}]}')
+        assert res.rows() == [{'a': 1}]
+        assert type(res.rows()[0]) is dict
+
+    def test_query_results_given_serializer(self):
+        res = TransactionQueryResults(b'{"results": [{"a": 1}]}', _TaggingSerializer())
+        assert res.rows() == [{'a': 1}]
+        assert isinstance(res.rows()[0], _TaggedDict)
+
+    # creating a new connection, allow retries
+    @pytest.mark.flaky(reruns=5, reruns_delay=1)
+    @pytest.mark.usefixtures('check_txn_queries_supported')
+    @pytest.mark.asyncio
+    async def test_query_uses_cluster_serializer(self, cb_env):
+        from acouchbase.cluster import AsyncCluster
+        from couchbase.auth import PasswordAuthenticator
+        from couchbase.options import ClusterOptions, ClusterTracingOptions
+        conn_string = cb_env.config.get_connection_string()
+        username, pw = cb_env.config.get_username_and_pw()
+        cluster_opts = ClusterOptions(PasswordAuthenticator(username, pw),
+                                      serializer=_TaggingSerializer(),
+                                      tracing_options=ClusterTracingOptions(enable_tracing=False))
+        cluster = await AsyncCluster.connect(f'{conn_string}', cluster_opts)
+        try:
+            # open a bucket as the suite's cluster has, so only the serializer differs
+            cluster.bucket(cb_env.bucket.name)
+            rows = []
+
+            async def txn_logic(ctx):
+                rows.extend((await ctx.query('SELECT {"a": 1} AS doc')).rows())
+
+            await cluster.transactions.run(txn_logic)
+            assert len(rows) == 1
+            assert isinstance(rows[0], _TaggedDict)
+            assert rows[0] == {'doc': {'a': 1}}
+        finally:
+            await cluster.close()
 
     @pytest.mark.parametrize('raw', [{'key1': 'yo'}, {'key1': 5, 'key2': 'foo'}, {'key': [1, 2, 3]}])
     def test_raw(self, raw):

@@ -44,6 +44,7 @@ class TransactionsLogic:
         self._config = config
         # while the cluster has a default transcoder, it might not be a JSONTranscoder
         self._transcoder = JSONTranscoder(default_serializer)
+        self._serializer = default_serializer
         ret = create_transactions(connection, self._config._base)
         if isinstance(ret, PycbcCoreException):
             raise ErrorMapper.build_exception(ret)

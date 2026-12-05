@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from couchbase.logic.pycbc_core import transaction_options
     from couchbase.logic.pycbc_core.pycbc_core_types import TransactionsCapsuleType
     from couchbase.options import TransactionOptions
+    from couchbase.serializer import Serializer
     from couchbase.transcoder import Transcoder
 
 log = logging.getLogger(__name__)
@@ -81,6 +82,8 @@ class BlockingWrapper:
                     elif (return_cls is TransactionGetMultiResult
                           or return_cls is TransactionGetMultiReplicasFromPreferredServerGroupResult):
                         retval = return_cls(ret, [spec.transcoder for spec in args[0]], tc)
+                    elif return_cls is TransactionQueryResults:
+                        retval = return_cls(ret, self._serializer)
                     else:
                         retval = return_cls(ret)
                     return retval
@@ -146,7 +149,7 @@ class Transactions(TransactionsLogic):
             Supportability.method_param_deprecated('per_txn_config', 'transaction_options')
             opts = kwargs.pop('per_txn_config', None)
 
-        return super().run(txn_logic, AttemptContext(self._txns, self._transcoder, opts))
+        return super().run(txn_logic, AttemptContext(self._txns, self._transcoder, opts, self._serializer))
 
     def close(self):
         super().close()
@@ -158,9 +161,10 @@ class AttemptContext(AttemptContextLogic):
     def __init__(self,
                  txns,        # type: TransactionsCapsuleType
                  transcoder,  # type: Transcoder
-                 opts         # type: Optional[transaction_options]
+                 opts,        # type: Optional[transaction_options]
+                 serializer=None  # type: Optional[Serializer]
                  ):
-        super().__init__(txns, transcoder, None, opts)
+        super().__init__(txns, transcoder, None, opts, serializer)
 
     @BlockingWrapper.block(TransactionGetResult)
     def _get(self,

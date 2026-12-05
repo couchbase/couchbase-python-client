@@ -15,7 +15,9 @@
 
 import asyncio
 import logging
+from typing import Optional
 
+from couchbase.serializer import Serializer
 from couchbase.transcoder import DefaultJsonSerializer
 
 log = logging.getLogger(__name__)
@@ -45,10 +47,11 @@ class TransactionQueryResults:
             return row
 
     def __init__(self,
-                 res    # type: str
+                 res,              # type: str
+                 serializer=None   # type: Optional[Serializer]
                  ):
 
-        self._res = DefaultJsonSerializer().deserialize(res)
+        self._res = (serializer or DefaultJsonSerializer()).deserialize(res)
 
     def rows(self):
         return self._res.get("results")

@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
     from couchbase.logic.pycbc_core import transaction_options
     from couchbase.logic.pycbc_core.pycbc_core_types import TransactionsCapsuleType
+    from couchbase.serializer import Serializer
     from couchbase.transcoder import Transcoder
 
 log = logging.getLogger(__name__)
@@ -45,13 +46,15 @@ class AttemptContextLogic:
                  txns,    # type: TransactionsCapsuleType
                  transcoder,  # type: Transcoder
                  loop,    # type: Optional[AbstractEventLoop]
-                 opts    # type: Optional[transaction_options]
+                 opts,    # type: Optional[transaction_options]
+                 serializer=None  # type: Optional[Serializer]
                  ) -> None:
         if opts is None:
             opts = TransactionOptions()._base
         self._txnctx = create_transaction_context(txns=txns, transaction_options=opts)
         self._loop = loop
         self._transcoder = transcoder
+        self._serializer = serializer
 
     def _handle_exception(self, ex: Any) -> None:
         if isinstance(ex, Exception):
