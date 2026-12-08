@@ -699,9 +699,9 @@ class QueryTestSuite(SuiteRequirements):
             await task
 
 
+# Many times the 64-row read-ahead, so a stream abandoned after a few rows has not reached its end.
+# 6.6 fails ARRAY_RANGE(0, 100000) with 5010 "Out of range evaluating ARRAY_RANGE()".
 ROW_STREAM_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 1000) AS d'
-# Large enough that the server is still sending when the stream is abandoned.
-ROW_STREAM_LARGE_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 100000) AS d'
 # The server sends 500 rows before ABORT() fails the request.
 ROW_STREAM_ABORT_STATEMENT = "SELECT RAW CASE WHEN d < 500 THEN d ELSE ABORT('boom') END FROM ARRAY_RANGE(0, 1000) AS d"
 
@@ -780,6 +780,8 @@ class QueryRowStreamTestSuite(SuiteRequirements):
 
     @pytest.mark.asyncio
     async def test_row_stream_scope_query(self, cb_env: AsyncTestEnvironment) -> None:
+        # A scope query sends query_context, which servers before 7.0 reject with 1065.
+        EnvironmentFeatures.check_if_feature_supported(ServerFeatures.QueryContext, cb_env.server_context)
         result = cb_env.scope.query(ROW_STREAM_STATEMENT, _stream_rows=True)
         rows = []
         async for r in result.rows():
@@ -789,7 +791,7 @@ class QueryRowStreamTestSuite(SuiteRequirements):
 
     @pytest.mark.asyncio
     async def test_row_stream_stops_early(self, cb_env: AsyncTestEnvironment) -> None:
-        result = cb_env.cluster.query(ROW_STREAM_LARGE_STATEMENT, _stream_rows=True)
+        result = cb_env.cluster.query(ROW_STREAM_STATEMENT, _stream_rows=True)
         rows = []
         async for r in result.rows():
             rows.append(r)

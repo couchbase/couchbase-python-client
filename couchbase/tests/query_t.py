@@ -661,9 +661,9 @@ class QueryTestSuite(SuiteRequirements):
         cb_env.assert_rows_exact(result, 1)
 
 
+# Many times the 64-row read-ahead, so a stream abandoned after a few rows has not reached its end.
+# 6.6 fails ARRAY_RANGE(0, 100000) with 5010 "Out of range evaluating ARRAY_RANGE()".
 ROW_STREAM_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 1000) AS d'
-# Large enough that the server is still sending when the stream is abandoned.
-ROW_STREAM_LARGE_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 100000) AS d'
 # The server sends 500 rows before ABORT() fails the request.
 ROW_STREAM_ABORT_STATEMENT = "SELECT RAW CASE WHEN d < 500 THEN d ELSE ABORT('boom') END FROM ARRAY_RANGE(0, 1000) AS d"
 
@@ -694,7 +694,7 @@ class QueryRowStreamTestSuite(SuiteRequirements):
     # acouchbase awaits close() on the iterator, which testgen cannot resolve once rows() is bound to a local.
     @pytest.mark.testgen_exclude('acouchbase', reason='closes the row iterator directly; acouchbase awaits it')
     def test_row_stream_close_mid_stream(self, cb_env: SyncTestEnvironment) -> None:
-        result = cb_env.cluster.query(ROW_STREAM_LARGE_STATEMENT, _stream_rows=True)
+        result = cb_env.cluster.query(ROW_STREAM_STATEMENT, _stream_rows=True)
         row_iter = result.rows()
         rows = []
         for r in row_iter:
@@ -754,6 +754,8 @@ class QueryRowStreamTestSuite(SuiteRequirements):
         assert metrics.result_count() == UnsignedInt64(1000)
 
     def test_row_stream_scope_query(self, cb_env: SyncTestEnvironment) -> None:
+        # A scope query sends query_context, which servers before 7.0 reject with 1065.
+        EnvironmentFeatures.check_if_feature_supported(ServerFeatures.QueryContext, cb_env.server_context)
         result = cb_env.scope.query(ROW_STREAM_STATEMENT, _stream_rows=True)
         rows = []
         for r in result.rows():
@@ -762,7 +764,7 @@ class QueryRowStreamTestSuite(SuiteRequirements):
         assert rows == list(range(1000))
 
     def test_row_stream_stops_early(self, cb_env: SyncTestEnvironment) -> None:
-        result = cb_env.cluster.query(ROW_STREAM_LARGE_STATEMENT, _stream_rows=True)
+        result = cb_env.cluster.query(ROW_STREAM_STATEMENT, _stream_rows=True)
         rows = []
         for r in result.rows():
             rows.append(r)

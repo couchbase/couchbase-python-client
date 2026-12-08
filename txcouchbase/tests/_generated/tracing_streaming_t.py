@@ -54,8 +54,9 @@ TRIVIAL_STATEMENT = 'SELECT 1=1;'
 NAMED_PARAM_STATEMENT = 'SELECT $named_param as param '
 POSITIONAL_PARAM_STATEMENT = 'SELECT $1 as param '
 INVALID_STATEMENT = 'This is not SQL++;'
-# Far more rows than a stream reads ahead, so one abandoned after a row has not reached its end.
-LARGE_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 100000) AS d'
+# Many times the 64-row read-ahead, so a stream abandoned after a row has not reached its end.
+# 6.6 fails ARRAY_RANGE(0, 100000) with 5010 "Out of range evaluating ARRAY_RANGE()".
+LARGE_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 1000) AS d'
 ROW_STREAM_EXCLUDE_REASON = 'txcouchbase always buffers and does not read _stream_rows'
 MISSING_INDEX = 'not-an-index'
 # `search()` takes a request where `search_query()` takes a bare query.  The request is the
