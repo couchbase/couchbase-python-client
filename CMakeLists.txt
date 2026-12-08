@@ -120,8 +120,21 @@ if(NOT USE_STATIC_BORINGSSL)
         message(STATUS "No OpenSSL version set...cannot attempt to download.")
       else()
         # see pycbc_build_setup.py for default OpenSSL versions
+        # Hashes of the archive zips, recorded 2026-12-07 (PYCBC-2071); other versions need OPENSSL_SHA256.
+        if(NOT OPENSSL_SHA256)
+          if(OPENSSL_VERSION STREQUAL "3.5.10")
+            set(OPENSSL_SHA256 "4ca5d23ea6b3f47f12b965bd4044276e46e6ef16396f46b98b1377265627e33c")
+          elseif(OPENSSL_VERSION STREQUAL "1.1.1w")
+            set(OPENSSL_SHA256 "3234869caf4a26b8198f09f2a1ae813ed333c045ffd1df885eafe620b6ddd27f")
+          else()
+            message(FATAL_ERROR "No SHA256 known for OpenSSL ${OPENSSL_VERSION}. "
+                                "Set PYCBC_OPENSSL_SHA256 to the hash of openssl-bin-${OPENSSL_VERSION}.zip "
+                                "from python/cpython-bin-deps, or set PYCBC_OPENSSL_DIR to an installed OpenSSL.")
+          endif()
+        endif()
         FetchContent_Declare(openssl
-                             URL https://github.com/python/cpython-bin-deps/archive/openssl-bin-${OPENSSL_VERSION}.zip)
+                             URL https://github.com/python/cpython-bin-deps/archive/openssl-bin-${OPENSSL_VERSION}.zip
+                             URL_HASH SHA256=${OPENSSL_SHA256})
         message(STATUS "fetching OpenSSL version: ${OPENSSL_VERSION}")
         FetchContent_Populate(openssl)
         message(STATUS "Downloaded OpenSSL: ${openssl_SOURCE_DIR}/${PKGARCH}")
@@ -247,7 +260,10 @@ set(COUCHBASE_CXX_BINARY_DIR "${CMAKE_BINARY_DIR}/deps/couchbase-cxx-client")
 set(COUCHBASE_CXX_SOURCE_DIR "${PROJECT_SOURCE_DIR}/deps/couchbase-cxx-client")
 message(STATUS "COUCHBASE_CXX_BINARY_DIR=${COUCHBASE_CXX_BINARY_DIR}")
 message(STATUS "COUCHBASE_CXX_SOURCE_DIR=${COUCHBASE_CXX_SOURCE_DIR}")
-if(DEFINED COUCHBASE_CXX_CPM_CACHE_DIR AND NOT COUCHBASE_CXX_CPM_CACHE_DIR STREQUAL "")
+# the core writes the bundle only when it downloads it (DOWNLOAD_MOZILLA_CA_BUNDLE=ON)
+if(DEFINED COUCHBASE_CXX_CPM_CACHE_DIR
+   AND NOT COUCHBASE_CXX_CPM_CACHE_DIR STREQUAL ""
+   AND EXISTS "${COUCHBASE_CXX_BINARY_DIR}/mozilla-ca-bundle.crt")
   file(COPY "${COUCHBASE_CXX_BINARY_DIR}/mozilla-ca-bundle.crt" "${COUCHBASE_CXX_BINARY_DIR}/mozilla-ca-bundle.sha256"
     DESTINATION "${COUCHBASE_CXX_CPM_CACHE_DIR}")
   message(STATUS "Copied Mozilla cert bundle to cache.  COUCHBASE_CXX_CPM_CACHE_DIR=${COUCHBASE_CXX_CPM_CACHE_DIR}")
