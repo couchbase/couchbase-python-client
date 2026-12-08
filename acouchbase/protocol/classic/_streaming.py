@@ -87,6 +87,10 @@ class ClassicAsyncStreamingExecutor(AsyncStreamingExecutor[RowT, FinalMetadataT]
             self._first = await self._next_item()
         return self._first
 
+    def head(self) -> Any:
+        """What the response said before its rows, once the row stream has started; else ``None``."""
+        return self._stream.head()
+
     async def submit(self) -> None:
         if self._stream.streams_rows:
             self._stream.submit()

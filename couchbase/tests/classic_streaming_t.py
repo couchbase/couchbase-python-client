@@ -396,6 +396,8 @@ class _RowStream:
         self.cancel_calls = 0
         # As the binding sets it: once the stream has handed out its last item or been cancelled.
         self.core_span: str | None = None
+        # As the binding sets it once the stream has started; only a Conversational Query source has one.
+        self.head: Any = None
 
     def take_rows(self, timeout: float) -> list[Any] | None:
         self.takes += 1
@@ -603,6 +605,18 @@ class ClassicRowStreamUnitTests:
         assert isinstance(executor.peek(), _CoreError)
         with pytest.raises(RequestCanceledException):
             executor.next_row()
+
+    def test_the_head_is_the_row_streams_once_it_was_sent(self) -> None:
+        executor, row_stream, _ = _row_stream_executor([b'a', _final()])
+        assert executor.head() is None
+        executor.submit()
+        row_stream.head = {'generated_statement': 'SELECT 1'}
+        assert executor.head() == {'generated_statement': 'SELECT 1'}
+
+    def test_a_buffered_stream_has_no_head(self) -> None:
+        executor, _, _ = _executor([b'a', None, _final()])
+        executor.submit()
+        assert executor.head() is None
 
 
 class _TaggingSerializer(Serializer):

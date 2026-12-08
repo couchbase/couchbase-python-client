@@ -82,6 +82,13 @@ public:
 
   std::pair<std::optional<std::string>, std::optional<std::string>> get_cluster_labels();
   PyObject* get_cluster_labels_as_py_object();
+  // Conversational Query, one call per core request; defined in conversational_query.cxx.
+  PyObject* conversational_query(PyObject* kwargs);
+  PyObject* conversational_query_ask(PyObject* kwargs);
+  PyObject* conversational_query_begin_chat(PyObject* kwargs);
+  PyObject* conversational_query_pause(PyObject* kwargs);
+  PyObject* conversational_query_resume(PyObject* kwargs);
+  PyObject* conversational_query_end(PyObject* kwargs);
 
   template<typename Request>
   PyObject* execute_streaming_op(PyObject* kwargs);
@@ -134,6 +141,13 @@ private:
   std::list<std::weak_ptr<query_stream_bridge>> query_streams_;
   void track_query_stream(const std::shared_ptr<query_stream_bridge>& bridge);
   void cancel_query_streams();
+
+  // Conversational Query: a query or an ask streams its rows, a chat lifecycle operation completes
+  // once. Defined in conversational_query.cxx.
+  template<typename Request>
+  PyObject* cq_row_stream(PyObject* kwargs);
+  template<typename Request>
+  PyObject* cq_lifecycle(PyObject* kwargs);
 
   void handle_connection_operation_callback(
     std::error_code ec,

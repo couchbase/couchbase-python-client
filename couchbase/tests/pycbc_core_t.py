@@ -72,7 +72,7 @@ _NON_SPEC_TYPES = frozenset(['transaction_operations'])
 # request builder to fill in.
 _INITIALIZED_MEMBERS = [
     ('pycbc_exception', ('core_span', 'start_time', 'end_time')),
-    ('pycbc_query_stream', ('core_span',)),
+    ('pycbc_query_stream', ('core_span', 'head')),
     ('pycbc_result', ('core_span', 'start_time', 'end_time')),
     ('pycbc_streamed_result', ('core_span', 'start_time', 'end_time')),
 ]

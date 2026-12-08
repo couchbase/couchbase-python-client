@@ -91,6 +91,8 @@ class pycbc_streamed_result(Generic[T]):
 class pycbc_query_stream:
 
     core_span: Any | None
+    # What the response said before its rows, set once the stream has started.
+    head: Any | None
 
     def request_row(self, callback: Callable[[bytes | pycbc_result[Any] | pycbc_exception | None], None]) -> None: ...
 
@@ -386,6 +388,37 @@ class pycbc_connection:
     # ==========================================================================================
 
     def pycbc_get_cluster_labels(self) -> dict[str, str]:
+        ...
+
+    # ==========================================================================================
+    # Conversational Query
+    # ==========================================================================================
+
+    # One call per core request.  A one-shot query or an ask returns a pycbc_query_stream over its rows, whose head
+    # holds the fields before them and whose final item is {'metadata', 'response_fields'}.
+    def pycbc_conversational_query(self, **kwargs: Any) -> QueryStream:
+        ...
+
+    def pycbc_conversational_query_ask(self, **kwargs: Any) -> QueryStream:
+        ...
+
+    # A chat lifecycle operation's result holds the CppLifecycleResult, plus 'error' when the operation failed, so
+    # the next handle can be taken either way.  It is a pycbc_exception if the result could not be built.  Sync
+    # calls return it; with a callback, the callback gets it and the call returns None.
+    def pycbc_conversational_query_begin_chat(
+            self, **kwargs: Any) -> pycbc_result[CppTypes.CppLifecycleResult] | pycbc_exception | None:
+        ...
+
+    def pycbc_conversational_query_pause(
+            self, **kwargs: Any) -> pycbc_result[CppTypes.CppLifecycleResult] | pycbc_exception | None:
+        ...
+
+    def pycbc_conversational_query_resume(
+            self, **kwargs: Any) -> pycbc_result[CppTypes.CppLifecycleResult] | pycbc_exception | None:
+        ...
+
+    def pycbc_conversational_query_end(
+            self, **kwargs: Any) -> pycbc_result[CppTypes.CppLifecycleResult] | pycbc_exception | None:
         ...
 
 # ====================================================================================================

@@ -50,6 +50,12 @@ public:
   virtual void cancel() = 0;
   // GIL held. The error for ec, or the result holding the final metadata if ec is clear.
   virtual PyObject* build_terminal(std::error_code ec) = 0;
+  // GIL held. What the response said before its rows, read once the stream has started; nullptr
+  // for a source with nothing there.
+  virtual PyObject* build_head()
+  {
+    return nullptr;
+  }
   virtual std::size_t retries() const = 0;
 };
 
@@ -129,6 +135,8 @@ private:
 struct pycbc_query_stream {
   PyObject_HEAD std::shared_ptr<query_stream_bridge> bridge;
   PyObject* core_span;
+  // What the source said before its rows, set at attach; None until then or if it said nothing.
+  PyObject* head;
 };
 
 pycbc_query_stream*

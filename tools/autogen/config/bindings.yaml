@@ -632,6 +632,50 @@ cpp_core_types:
       header_file: "core/management/design_document.hxx"
       py_type: ViewDesignDocument
 
+    # conversational query (RFC 86)
+    - core_struct: couchbase::core::conversational_query::keyspace
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::capella_credential
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::credential_store_credential
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::api_key_credential
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::model_options
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::model_inputs
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::query_controls
+      header_file: "core/conversational_query/types.hxx"
+      ignored_fields: [parent_span]
+    - core_struct: couchbase::core::conversational_query::lifecycle_controls
+      header_file: "core/conversational_query/types.hxx"
+      ignored_fields: [parent_span]
+    - core_struct: couchbase::core::conversational_query::chat_handle
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::one_shot_request
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::begin_chat_request
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::ask_request
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::pause_request
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::resume_request
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::end_request
+      header_file: "core/conversational_query/types.hxx"
+    - core_struct: couchbase::core::conversational_query::token_usage
+      header_file: "core/conversational_query/response.hxx"
+      skip_request: true
+    - core_struct: couchbase::core::conversational_query::response_fields
+      header_file: "core/conversational_query/response.hxx"
+      skip_request: true
+    - core_struct: couchbase::core::conversational_query::lifecycle_result
+      header_file: "core/conversational_query/stream.hxx"
+      ignored_fields: [ctx]
+      skip_request: true
+
 # A std::variant carries no discriminator once it reaches Python, so each variant listed here gets
 # a generated tagged-union converter: Python sends the alternative's fields plus a `discriminator`
 # key holding its tag, and the converter dispatches on that tag.  Every alternative must also be
@@ -675,6 +719,18 @@ cpp_core_variants:
         core_struct: couchbase::core::search_scoring_reciprocal_rank_fusion
       - tag: relative_score_fusion
         core_struct: couchbase::core::search_scoring_relative_score_fusion
+
+  - core_type: couchbase::core::conversational_query::model_credential
+    header_file: "core/conversational_query/types.hxx"
+    discriminator: kind
+    input_missing_err_msg: "Expected credential to be a dict."
+    alternatives:
+      - tag: capella
+        core_struct: couchbase::core::conversational_query::capella_credential
+      - tag: credential_store
+        core_struct: couchbase::core::conversational_query::credential_store_credential
+      - tag: api_key
+        core_struct: couchbase::core::conversational_query::api_key_credential
 
 cpp_core_enum_headers:
  - Python.h
@@ -853,4 +909,9 @@ cpp_core_enums:
   - core_enum: couchbase::core::management::rbac::auth_domain
     header_file: "core/management/rbac.hxx"
     default: local
+    enum_type: string
+  # conversational query (RFC 86)
+  - core_enum: couchbase::core::conversational_query::output
+    header_file: "core/conversational_query/types.hxx"
+    default: sqlpp
     enum_type: string

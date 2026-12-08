@@ -75,6 +75,14 @@ static PyMethodDef pycbc_connection_methods[] = {
     // Observability
     { "pycbc_get_cluster_labels", (PyCFunction)pycbc_connection__get_cluster_labels__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("Get cluster labels") },
 
+    // Conversational Query
+    { "pycbc_conversational_query", (PyCFunction)pycbc_connection__conversational_query__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("Conversational Query one-shot query") },
+    { "pycbc_conversational_query_ask", (PyCFunction)pycbc_connection__conversational_query_ask__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("Conversational Query chat ask") },
+    { "pycbc_conversational_query_begin_chat", (PyCFunction)pycbc_connection__conversational_query_begin_chat__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("Conversational Query begin chat") },
+    { "pycbc_conversational_query_pause", (PyCFunction)pycbc_connection__conversational_query_pause__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("Conversational Query pause chat") },
+    { "pycbc_conversational_query_resume", (PyCFunction)pycbc_connection__conversational_query_resume__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("Conversational Query resume chat") },
+    { "pycbc_conversational_query_end", (PyCFunction)pycbc_connection__conversational_query_end__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("Conversational Query end chat") },
+
     // Key-Value Operations
     {% for op in key_value_operations -%}
     { "pycbc_{{op.name}}", (PyCFunction)pycbc_connection__{{op.name}}__, METH_O, PyDoc_STR("KV {{op.name}} operation") },

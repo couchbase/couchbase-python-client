@@ -244,6 +244,8 @@ class _RowStream:
         self.cancel_calls = 0
         # As the binding sets it: once the stream has handed out its last item or been cancelled.
         self.core_span: str | None = None
+        # As the binding sets it once the stream has started; only a Conversational Query source has one.
+        self.head: Any = None
 
     def request_row(self, callback: Any) -> None:
         self.requests += 1
@@ -413,6 +415,15 @@ class ClassicAsyncRowStreamUnitTests:
             await asyncio.wait_for(rows.__anext__(), 5)
         assert row_stream.requests == 1
         assert row_stream.cancel_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_the_head_is_the_row_streams_once_it_was_sent(self) -> None:
+        rows, row_stream, _ = _row_stream_rows()
+        executor = _executor_of(rows)
+        assert executor.head() is None
+        await rows.start()
+        row_stream.head = {'generated_statement': 'SELECT 1'}
+        assert executor.head() == {'generated_statement': 'SELECT 1'}
 
 
 def _executor_of(rows: AsyncRowIterator[Any, Any]) -> ClassicAsyncStreamingExecutor[Any, Any]:

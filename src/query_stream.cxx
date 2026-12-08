@@ -146,8 +146,14 @@ query_stream_bridge::attach(std::shared_ptr<row_source> source, std::error_code 
   bool failed = false;
   std::shared_ptr<row_source> orphan;
   std::shared_ptr<row_source> to_pull;
+  PyObject* owner = nullptr;
   // Built before mutex_ is taken, since building can run GC; dropped below if a cancel came first.
   PyObject* built = ec ? source->build_terminal(ec) : nullptr;
+  PyObject* head = ec ? nullptr : source->build_head();
+  if (head == nullptr && PyErr_Occurred() != nullptr) {
+    // A head that failed to build (out of memory) reads as no head; the rows are still good.
+    PyErr_Clear();
+  }
   {
     const std::scoped_lock lock{ mutex_ };
     retries_ = source->retries();
@@ -167,12 +173,20 @@ query_stream_bridge::attach(std::shared_ptr<row_source> source, std::error_code 
     } else {
       source_ = std::move(source);
       attached_ = true;
+      owner = owner_;
       // Start reading ahead now, whether or not a row has been requested yet.
       to_pull = claim_pull_locked();
     }
   }
+  // The handle owns the head, as it owns core_span. The GIL is held, so the handle cannot go away
+  // meanwhile.
+  if (owner != nullptr && head != nullptr) {
+    auto* handle = reinterpret_cast<pycbc_query_stream*>(owner);
+    std::swap(handle->head, head);
+  }
   ready_.notify_all();
   Py_XDECREF(built);
+  Py_XDECREF(head);
   if (orphan != nullptr) {
     gil_release_guard no_gil;
     orphan->cancel();
@@ -543,6 +557,7 @@ pycbc_query_stream__new__(PyTypeObject* type, PyObject* args, PyObject* kwargs)
   if (self != nullptr) {
     new (&self->bridge) std::shared_ptr<query_stream_bridge>();
     self->core_span = Py_NewRef(Py_None);
+    self->head = Py_NewRef(Py_None);
   }
   return reinterpret_cast<PyObject*>(self);
 }
@@ -556,6 +571,7 @@ pycbc_query_stream__dealloc__(pycbc_query_stream* self)
     self->bridge.reset();
   }
   Py_XDECREF(self->core_span);
+  Py_XDECREF(self->head);
   free_heap_type_instance(reinterpret_cast<PyObject*>(self));
 }
 
@@ -610,6 +626,11 @@ static PyMemberDef pycbc_query_stream_members[] = {
     offsetof(pycbc_query_stream, core_span),
     Py_READONLY,
     PyDoc_STR("The stream's core span, once the stream has ended.") },
+  { "head",
+    Py_T_OBJECT_EX,
+    offsetof(pycbc_query_stream, head),
+    Py_READONLY,
+    PyDoc_STR("What the response said before its rows, once the stream has started; else None.") },
   { nullptr }
 };
 

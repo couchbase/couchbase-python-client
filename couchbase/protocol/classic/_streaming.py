@@ -185,6 +185,10 @@ class ClassicStream(Generic[RowT, FinalMetadataT]):
             raise InternalSDKException('The streaming request was not submitted.')
         self._row_stream.request_row(callback)
 
+    def head(self) -> Any:
+        """What the response said before its rows, once a row stream has started; else ``None``."""
+        return self._row_stream.head if self._row_stream is not None else None
+
     def take_rows(self, timeout: float) -> list[Any] | None:
         """A row stream's rows read ahead, waiting up to ``timeout``; ``None`` if none arrived in time."""
         if self._row_stream is None:
@@ -321,6 +325,10 @@ class ClassicStreamingExecutor(StreamingExecutor[RowT, FinalMetadataT]):
         item = self._wait_for_item()
         self._batch = itertools.chain((item,), self._batch)
         return item
+
+    def head(self) -> Any:
+        """What the response said before its rows, once the row stream has started; else ``None``."""
+        return self._stream.head()
 
     def _wait_for_item(self) -> Any:
         item = next(self._batch, _NO_ITEM)

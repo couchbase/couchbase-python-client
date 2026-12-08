@@ -21,6 +21,7 @@
 #include "exceptions.hxx"
 #include "utils.hxx"
 #include <core/error_context/analytics.hxx>
+#include <core/error_context/conversational_query.hxx>
 #include <core/error_context/http.hxx>
 #include <core/error_context/key_value_error_context.hxx>
 #include <core/error_context/query.hxx>
@@ -335,6 +336,30 @@ build_exception_from_context(const couchbase::core::error_context::query& ctx,
   exc->exc_info = build_exc_info_dict(file, line, message);
 
   return (PyObject*)exc;
+}
+
+// A Query context with the chat it names, which RFC 86 asks a
+// ConversationalChatCurrentlyUnavailableException to carry.
+template<>
+inline PyObject*
+build_exception_from_context(const couchbase::core::error_context::conversational_query& ctx,
+                             const char* file,
+                             int line,
+                             const char* message)
+{
+  PyObject* exc = build_exception_from_context(ctx.base, file, line, message);
+  if (exc == nullptr) {
+    return nullptr;
+  }
+  PyObject* error_context = reinterpret_cast<pycbc_exception*>(exc)->error_context;
+  add_string_field_if_not_empty(error_context, "operation", ctx.operation);
+  if (ctx.chat_id) {
+    add_field(error_context, "chat_id", ctx.chat_id.value());
+  }
+  if (ctx.owner) {
+    add_field(error_context, "owner", ctx.owner.value());
+  }
+  return exc;
 }
 
 template<>
