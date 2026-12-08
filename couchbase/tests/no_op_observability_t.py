@@ -17,19 +17,25 @@ from __future__ import annotations
 
 from typing import cast
 
-from couchbase.common._observability.handler import (ObservableRequestHandler,
+import pytest
+
+from couchbase.common._observability.handler import (KeyspaceDetails,
+                                                     ObservableRequestHandler,
                                                      ObservableRequestHandlerMeterImpl,
                                                      ObservableRequestHandlerNoOpMeterImpl,
                                                      ObservableRequestHandlerNoOpTracerImpl,
-                                                     ObservableRequestHandlerTracerImpl)
+                                                     ObservableRequestHandlerTracerImpl,
+                                                     WrappedSpan)
 from couchbase.common._observability.no_op import (NoOpMeter,
                                                    NoOpSpan,
                                                    NoOpTracer)
 from couchbase.common._observability.observability_types import (MeterProtocol,
                                                                  ObservabilityInstruments,
+                                                                 OpAttributeName,
                                                                  TracerProtocol,
                                                                  WrappedTracer)
-from couchbase.common._operations import Op
+from couchbase.common._operations import Op, ServiceType
+from couchbase.durability import DurabilityLevel
 from couchbase.observability.tracing import RequestTracer
 from tests.observability_test_impls import RecordingMeter, RecordingTracer
 
@@ -135,3 +141,28 @@ class ObservabilityInstrumentsCacheUnitTests:
         assert cold._cached_noop_tracer_impl is None
         assert warmed == cold
         assert '_cached_noop' not in repr(warmed)
+
+
+class DurabilitySpanAttributeUnitTests:
+    # No cb_env: the span is built and written to directly, so nothing is generated from this.
+
+    @pytest.mark.parametrize('level, expected', [
+        (DurabilityLevel.NONE, 'none'),
+        (DurabilityLevel.MAJORITY, 'majority'),
+        (DurabilityLevel.MAJORITY_AND_PERSIST_TO_ACTIVE, 'majority_and_persist_active'),
+        (DurabilityLevel.PERSIST_TO_MAJORITY, 'persist_majority'),
+    ])
+    def test_uses_rfc_names(self, level: DurabilityLevel, expected: str) -> None:
+        # RFC 0067 names, which the core's own spans use; to_server_str keeps the server's names.
+        tracer = RecordingTracer()
+        keyspace: KeyspaceDetails = {'bucket_name': 'b', 'scope_name': 's', 'collection_name': 'c'}
+        span = WrappedSpan(ServiceType.KeyValue, 'upsert', WrappedTracer(cast(TracerProtocol, tracer), False),
+                           op=Op.Upsert, collection_details=keyspace)
+        span.add_kv_durability_attribute(level)
+        assert tracer.spans[0].attributes[OpAttributeName.DurabilityLevel.value] == expected
+
+    def test_server_names_are_unchanged(self) -> None:
+        # to_server_str is public, so the span mapping must not have changed it.
+        assert DurabilityLevel.to_server_str(DurabilityLevel.MAJORITY_AND_PERSIST_TO_ACTIVE) == \
+            'majority_and_persist_to_active'
+        assert DurabilityLevel.to_server_str(DurabilityLevel.PERSIST_TO_MAJORITY) == 'persist_to_majority'

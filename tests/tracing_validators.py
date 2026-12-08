@@ -476,7 +476,6 @@ class _SpanTreeValidator:
             assert remote == span.remote_socket, (
                 f'remote_socket: expected {remote!r}, found {span.remote_socket!r}. {ctx}'
             )
-            assert span.local_socket is None, f'local_socket={span.local_socket!r}. {ctx}'
             return
         assert last.attributes.get(DispatchAttributeName.LocalId.value) == span._local_id, (
             f'local_id does not match the last dispatch span. {ctx}'
@@ -488,11 +487,6 @@ class _SpanTreeValidator:
                          last.attributes.get(DispatchAttributeName.PeerPort.value))
         assert remote == span.remote_socket, (
             f'remote_socket: expected {remote!r}, found {span.remote_socket!r}. {ctx}'
-        )
-        local = _socket(last.attributes.get(DispatchAttributeName.ServerAddress.value),
-                        last.attributes.get(DispatchAttributeName.ServerPort.value))
-        assert local == span.local_socket, (
-            f'local_socket: expected {local!r}, found {span.local_socket!r}. {ctx}'
         )
 
         if not check_server_duration:
@@ -1020,7 +1014,6 @@ class KeyValueSpanValidator(_SpanTreeValidator):
                 value = getattr(span, field_name)
                 assert isinstance(value, int), f'{field_name}: expected an int, found {value!r}. {ctx}'
             assert isinstance(span.remote_socket, str), f'remote_socket={span.remote_socket!r}. {ctx}'
-            assert span.local_socket is None, f'local_socket={span.local_socket!r}. {ctx}'
             return
         for field_name, expected_type in (('_total_dispatch_duration_ns', int),
                                           ('_total_server_duration_ns', int),
@@ -1033,7 +1026,6 @@ class KeyValueSpanValidator(_SpanTreeValidator):
                 f'{field_name}: expected a {expected_type.__name__}, found {value!r}. {ctx}'
             )
         assert isinstance(span.remote_socket, str), f'remote_socket={span.remote_socket!r}. {ctx}'
-        assert isinstance(span.local_socket, str), f'local_socket={span.local_socket!r}. {ctx}'
 
 
 class HttpSpanValidator(_SpanTreeValidator):

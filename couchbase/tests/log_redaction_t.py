@@ -92,7 +92,7 @@ class LogRedactionUnitTests:
                                              enabled: bool) -> None:
         redaction(enabled)
         reporter = ThresholdLoggingReporter(interval=100)
-        record: ThresholdLogRecord = {'operation_name': 'get', 'total_duration_us': 1000.0}
+        record: ThresholdLogRecord = {'operation_name': 'get', 'total_duration_us': 1000}
         reporter.add_log_record(ServiceType.KeyValue, record, 1000)
 
         with caplog.at_level(logging.INFO, logger='couchbase.threshold'):
