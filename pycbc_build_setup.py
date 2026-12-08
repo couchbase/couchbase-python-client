@@ -140,9 +140,13 @@ def process_build_env_vars():  # noqa: C901
                 # lastest 1.1 version: https://github.com/openssl/openssl/releases/tag/OpenSSL_1_1_1w
                 ssl_version = '1.1.1w'
         elif not ssl_version:
-            # lastest 3.x version: https://github.com/openssl/openssl/releases/tag/openssl-3.5.2
-            ssl_version = '3.5.2'
+            # Windows download source: https://github.com/python/cpython-bin-deps/tags (openssl-bin-*)
+            ssl_version = '3.5.10'
         cmake_extra_args += [f'-DOPENSSL_VERSION={ssl_version}']
+        # Windows download hash; CMakeLists.txt knows the hashes of the default versions.
+        ssl_sha256 = os.getenv('PYCBC_OPENSSL_SHA256', None)
+        if ssl_sha256:
+            cmake_extra_args += [f'-DOPENSSL_SHA256={ssl_sha256}']
 
     else:
         cmake_extra_args += ['-DUSE_STATIC_BORINGSSL:BOOL=ON']
