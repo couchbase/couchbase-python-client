@@ -18,5 +18,6 @@ and return are in the :doc:`/reference/common/index`.
    /reference/couchbase/binary_collection
    /reference/couchbase/result
    /reference/couchbase/datastructures
+   /reference/couchbase/conversational_query
    /reference/couchbase/transactions
    /reference/couchbase/management/index

@@ -292,6 +292,20 @@ Query, analytics, search and views
 .. autoclass:: ViewOptions
    :members:
 
+Conversational Query
+--------------------
+
+.. autosummary::
+
+   ConversationalModelOptions
+   ConversationalQueryOptions
+
+.. autoclass:: ConversationalModelOptions
+   :members:
+
+.. autoclass:: ConversationalQueryOptions
+   :members:
+
 Transactions
 ------------
 

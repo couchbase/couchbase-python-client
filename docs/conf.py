@@ -134,6 +134,7 @@ html_static_path = []
 extlinks = {
     'analytics_intro': ('https://docs.couchbase.com/server/current/analytics/introduction.html%s', None),
     'search_create_idx': ('https://docs.couchbase.com/server/current/fts/fts-creating-indexes.html%s', None),
+    'using_ai': ('https://docs.couchbase.com/server/current/n1ql/n1ql-language-reference/using-ai.html%s', None),
     'couchbase_dev_portal': ('https://developer.couchbase.com/%s', None),
     'couchbase_discord': ('https://discord.com/invite/sQ5qbPZuTh%s', None),
     'python_sdk_github': ('https://github.com/couchbase/couchbase-python-client%s', None),

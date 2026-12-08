@@ -35,6 +35,10 @@ __all__ = [
     'ClusterTracingOptions',
     'ClusterTracingOptionsKwargs',
     'ConstrainedInt',
+    'ConversationalModelOptions',
+    'ConversationalModelOptionsKwargs',
+    'ConversationalQueryOptions',
+    'ConversationalQueryOptionsKwargs',
     'DecrementMultiOptions',
     'DecrementMultiOptionsKwargs',
     'DecrementOptions',
@@ -148,6 +152,7 @@ __all__ = [
     'WaitUntilReadyOptionsKwargs',
 ]
 
+from collections.abc import Mapping
 from ctypes import c_int64, c_uint64
 from typing import (TYPE_CHECKING,
                     Any,
@@ -156,6 +161,7 @@ from typing import (TYPE_CHECKING,
 
 from couchbase.common._option_args import cluster_keys, transaction_args
 from couchbase.common._supportability import Supportability
+from couchbase.common._utils import fields_repr, redacted
 from couchbase.common.config_profiles import CONFIG_PROFILES, KnownConfigProfiles
 from couchbase.common.exceptions import InvalidArgumentException
 
@@ -168,6 +174,7 @@ if TYPE_CHECKING:
     from couchbase.common._utils import JSONType, ScopeKeyspace
     from couchbase.common.analytics import AnalyticsScanConsistency
     from couchbase.common.auth import Authenticator
+    from couchbase.common.conversational_query import ConversationalModelCredential, ConversationalOutput
     from couchbase.common.diagnostics import ClusterState, ServiceType
     from couchbase.common.durability import DurabilityType, ServerDurability
     from couchbase.common.management.views import DesignDocumentNamespace
@@ -2248,6 +2255,149 @@ class QueryOptions(dict):
     def __init__(self, **kwargs: Unpack[QueryOptionsKwargs]) -> None:
         provided = {k: v for k, v in kwargs.items() if v is not None}
         super().__init__(**provided)
+
+
+# ==========================================================================================
+# Conversational Query
+# ==========================================================================================
+
+
+class ConversationalModelOptionsKwargs(TypedDict, total=False):
+    """The keyword arguments of :class:`~couchbase.options.ConversationalModelOptions`."""
+
+    provider: str | None
+    name: str | None
+    endpoint: str | None
+    output_token_limit: int | None
+    moderation: bool | None
+    raw: dict[str, JSONType] | None
+
+
+class ConversationalModelOptions(dict):
+    """The model Query asks to turn a prompt into a statement.
+
+    Only ``provider`` and ``name`` can be given with a Capella credential; the SDK refuses the others with
+    :class:`~couchbase.exceptions.InvalidArgumentException`.
+
+    Args:
+        provider (str, optional): The model's provider, sent as given.
+        name (str, optional): The model's name, sent as given.
+        endpoint (str, optional): The provider's URL for the model.  It can be used without a credential.
+        output_token_limit (int, optional): The most tokens the model may return.
+        moderation (bool, optional): Whether the provider moderates the model's input and output.
+        raw (dict[str, JSONType], optional): Further model settings this class does not name, sent to Query as
+            they are.  An option above wins over an entry of the same name.  An empty key, ``cred_id`` and
+            ``api_key`` are refused: pass a credential as a
+            :class:`~couchbase.conversational_query.ConversationalModelCredential`.
+            The repr hides the values.
+    """
+
+    def __init__(self, **kwargs: Unpack[ConversationalModelOptionsKwargs]) -> None:
+        provided = {k: v for k, v in kwargs.items() if v is not None}
+        super().__init__(**provided)
+
+    def __repr__(self) -> str:
+        # The raw values can hold provider secrets, so only their keys are shown, and a raw that is not a dict is
+        # hidden whole.  So is the value of a key this class does not name, since the repr cannot tell what it holds.
+        def shown(key: str, value: Any) -> Any:
+            if key == 'raw':
+                return {k: redacted(v) for k, v in value.items()} if isinstance(value, dict) else redacted(value)
+            return value if key in ConversationalModelOptionsKwargs.__annotations__ else redacted(value)
+
+        return fields_repr(self, **{k: shown(k, v) for k, v in self.items()})
+
+
+# The Query parameters that carry the model's credential and configuration (RFC 86).
+_SECRET_QUERY_PARAMETERS = ('natural_cred', 'natural_config')
+
+
+def _shown_raw(raw: Any) -> Any:
+    """Query parameters as a repr shows them, without the values of those that carry the model's credential."""
+    if not isinstance(raw, Mapping):
+        return raw
+    return {k: redacted(v) if k in _SECRET_QUERY_PARAMETERS else v for k, v in raw.items()}
+
+
+def _repr_with_model(options: dict[str, Any]) -> str:
+    # A model given as another mapping is shown the way ConversationalModelOptions shows one.
+    shown = dict(options)
+    model = shown.get('model')
+    if isinstance(model, Mapping) and not isinstance(model, ConversationalModelOptions):
+        shown['model'] = ConversationalModelOptions()
+        shown['model'].update(model)
+    if 'raw' in shown:
+        shown['raw'] = _shown_raw(shown['raw'])
+    # Imported here: conversational_query imports this module.
+    from couchbase.common.conversational_query import ConversationalModelCredential
+    credential = shown.get('credential')
+    if credential is not None and not isinstance(credential, ConversationalModelCredential):
+        # Only a credential hides its own secrets, so anything else given in its place is hidden whole.
+        shown['credential'] = redacted(credential)
+    return dict.__repr__(shown)
+
+
+class ConversationalQueryOptionsKwargs(TypedDict, total=False):
+    """The keyword arguments of :class:`~couchbase.options.ConversationalQueryOptions`."""
+
+    model: ConversationalModelOptions | None
+    credential: ConversationalModelCredential | None
+    hint: str | None
+    execute: bool | None
+    output: ConversationalOutput | None
+    use_knowledge: bool | None
+    scan_consistency: QueryScanConsistency | None
+    consistent_with: MutationState | None
+    scan_wait: timedelta | None
+    use_replica: bool | None
+    client_context_id: str | None
+    metrics: bool | None
+    profile: QueryProfile | None
+    timeout: timedelta | None
+    parent_span: RequestSpan | None
+    raw: dict[str, JSONType] | None
+
+
+class ConversationalQueryOptions(dict):
+    """Available options for a one-shot Conversational Query.
+
+    Args:
+        model (:class:`~couchbase.options.ConversationalModelOptions`, optional): The model to use.
+        credential (:class:`~couchbase.conversational_query.ConversationalModelCredential`, optional): How Query
+            authenticates to the model's provider.
+        hint (str, optional): Guidance for the model, sent with the prompt.
+        execute (bool, optional): Whether Query may run the statement it generates.  Query's default is True, and
+            True does not promise the statement runs: enable ``metrics`` and read
+            :meth:`~couchbase.conversational_query.ConversationalMetaData.generated_statement_executed`.
+        output (:class:`~couchbase.conversational_query.ConversationalOutput`, optional): What kind of
+            statement to generate.  Defaults to SQL++.
+        use_knowledge (bool, optional): Whether Query may use the Knowledge entries configured in it.  Defaults to
+            False.
+        scan_consistency (:class:`~couchbase.n1ql.QueryScanConsistency`, optional): Specifies the consistency
+            requirements when executing the query. Defaults to `NotBounded`.
+        consistent_with (:class:`~couchbase.mutation_state.MutationState`, optional): Specifies a
+            :class:`~couchbase.mutation_state.MutationState` which the operation should be consistent with.
+        scan_wait (timedelta, optional): This is an advanced option, see the query service reference for more
+            information on the proper use and tuning of this option.
+        use_replica (bool, optional): Specifies that the query engine should use replica nodes for KV fetches if the
+            active node is down.
+        client_context_id (str, optional): The returned client context id for this query. Defaults to a generated UUID.
+        metrics (bool, optional): Specifies whether metrics should be captured as part of the execution of the query.
+            Defaults to False.
+        profile (:class:`~couchbase.n1ql.QueryProfile`, optional): Specifies the level of profiling that should be used
+            for the query. Defaults to `Off`.
+        timeout (timedelta, optional): The timeout for this operation. Defaults to the cluster's ``query_timeout``, from
+            :class:`~couchbase.options.ClusterTimeoutOptions`.
+        parent_span (:class:`~couchbase.observability.tracing.RequestSpan`, optional): The parent span for this
+            operation.
+        raw (dict[str, JSONType], optional): Specifies any additional parameters which should be passed to the query
+            engine when executing the query.
+    """
+
+    def __init__(self, **kwargs: Unpack[ConversationalQueryOptionsKwargs]) -> None:
+        provided = {k: v for k, v in kwargs.items() if v is not None}
+        super().__init__(**provided)
+
+    __repr__ = _repr_with_model
 
 
 # ==========================================================================================

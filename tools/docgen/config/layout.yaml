@@ -120,6 +120,10 @@ common:
           - SearchOptions
           - VectorSearchOptions
           - ViewOptions
+      - title: Conversational Query
+        names:
+          - ConversationalModelOptions
+          - ConversationalQueryOptions
       - title: Transactions
         names:
           - TransactionConfig
@@ -519,6 +523,8 @@ apis:
     modules: [couchbase.result]
   - title: Datastructures
     modules: [couchbase.datastructures]
+  - title: Conversational Query
+    modules: [couchbase.conversational_query]
   - title: Transactions
     slug: transactions
     modules: [couchbase.transactions.transactions]

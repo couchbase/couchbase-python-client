@@ -259,6 +259,23 @@ USE_REPLICA = OptionSpec('use_replica', inert=frozenset({'couchbase2'}), boolean
 VECTOR_QUERY_COMBINATION = OptionSpec('vector_query_combination')
 
 # ==========================================================================================
+# conversational query
+# ==========================================================================================
+CREDENTIAL = OptionSpec('credential')
+ENDPOINT = OptionSpec('endpoint')
+EXECUTE = OptionSpec('execute', boolean=True)
+HINT = OptionSpec('hint')
+MODEL = OptionSpec('model')
+MODERATION = OptionSpec('moderation', boolean=True)
+OUTPUT = OptionSpec('output')
+OUTPUT_TOKEN_LIMIT = OptionSpec('output_token_limit')
+PROVIDER = OptionSpec('provider')
+USE_KNOWLEDGE = OptionSpec('use_knowledge', boolean=True)
+# The ordinary Query controls a prompt is sent with.
+_PROMPT_QUERY_KEYS = (SCAN_CONSISTENCY, CONSISTENT_WITH, SCAN_WAIT, USE_REPLICA, CLIENT_CONTEXT_ID, METRICS, PROFILE,
+                      TIMEOUT, PARENT_SPAN, RAW)
+
+# ==========================================================================================
 # mgmt
 # ==========================================================================================
 BUCKET_TYPE = OptionSpec('bucket_type')
@@ -542,6 +559,18 @@ BLOCKS: dict[str, BlockSpec] = {
         CLIENT_CONTEXT_ID, RAW, LIMIT, SKIP, TIMEOUT, SCAN_CONSISTENCY, STARTKEY, ENDKEY, STARTKEY_DOCID,
         ENDKEY_DOCID, INCLUSIVE_END, GROUP, GROUP_LEVEL, KEY, KEYS, ORDER, REDUCE, ON_ERROR, DEBUG, NAMESPACE,
         QUERY_STRING, FULL_SET, PARENT_SPAN, SPAN, SERIALIZER,
+    ),
+
+    # ==========================================================================================
+    # conversational query
+    # ==========================================================================================
+    # Each operation sends only what its class names; any other key is dropped.
+    'ConversationalModelOptions': block(
+        PROVIDER, NAME, ENDPOINT, OUTPUT_TOKEN_LIMIT, MODERATION, RAW,
+    ),
+    'ConversationalQueryOptions': block(
+        MODEL, CREDENTIAL, HINT, EXECUTE, OUTPUT, USE_KNOWLEDGE, *_PROMPT_QUERY_KEYS,
+        refuses_unknown=True,
     ),
 
     # ==========================================================================================

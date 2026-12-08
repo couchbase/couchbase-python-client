@@ -69,6 +69,16 @@ modules:
       - FMT_PICKLE
       - FMT_UTF8
     compat: {}
+  acouchbase.conversational_query:
+    docs: true
+    public:
+      - AsyncConversationalResult
+      - ConversationalKeyspace
+      - ConversationalMetaData
+      - ConversationalModelCredential
+      - ConversationalOutput
+      - ConversationalTokenUsage
+    compat: {}
   acouchbase.datastructures:
     docs: true
     public:
@@ -503,6 +513,8 @@ modules:
       - ConfigProfile
       - ConfigProfiles
       - ConstrainedInt
+      - ConversationalModelOptions
+      - ConversationalQueryOptions
       - DecrementMultiOptions
       - DecrementOptions
       - DeltaValue
@@ -924,6 +936,15 @@ modules:
       - FMT_LEGACY_MASK
       - FMT_PICKLE
       - FMT_UTF8
+    compat: {}
+  couchbase.common.conversational_query:
+    public:
+      - AsyncConversationalResult
+      - ConversationalKeyspace
+      - ConversationalMetaData
+      - ConversationalModelCredential
+      - ConversationalOutput
+      - ConversationalTokenUsage
     compat: {}
   couchbase.common.diagnostics:
     public:
@@ -1422,6 +1443,10 @@ modules:
       - ClusterTracingOptions
       - ClusterTracingOptionsKwargs
       - ConstrainedInt
+      - ConversationalModelOptions
+      - ConversationalModelOptionsKwargs
+      - ConversationalQueryOptions
+      - ConversationalQueryOptionsKwargs
       - DecrementMultiOptions
       - DecrementMultiOptionsKwargs
       - DecrementOptions
@@ -1744,6 +1769,16 @@ modules:
       - FMT_LEGACY_MASK
       - FMT_PICKLE
       - FMT_UTF8
+    compat: {}
+  couchbase.conversational_query:
+    docs: true
+    public:
+      - ConversationalKeyspace
+      - ConversationalMetaData
+      - ConversationalModelCredential
+      - ConversationalOutput
+      - ConversationalResult
+      - ConversationalTokenUsage
     compat: {}
   couchbase.datastructures:
     docs: true
@@ -2197,6 +2232,8 @@ modules:
       - ConfigProfile
       - ConfigProfiles
       - ConstrainedInt
+      - ConversationalModelOptions
+      - ConversationalQueryOptions
       - DecrementMultiOptions
       - DecrementOptions
       - DeltaValue
@@ -2977,6 +3014,8 @@ modules:
       - ConfigProfile
       - ConfigProfiles
       - ConstrainedInt
+      - ConversationalModelOptions
+      - ConversationalQueryOptions
       - DecrementMultiOptions
       - DecrementOptions
       - DeltaValue
@@ -3255,6 +3294,9 @@ counterparts:
   couchbase.constants:
     acouchbase: shim
     txcouchbase: shim
+  couchbase.conversational_query:
+    acouchbase: own
+    txcouchbase: 'none: Conversational Query is not offered on txcouchbase'
   couchbase.datastructures:
     acouchbase: own
     txcouchbase: 'none: Twisted has no datastructures'

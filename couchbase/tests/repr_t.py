@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Callable
-from typing import Any
+from types import MappingProxyType
+from typing import Any, cast
 
 import pytest
 
@@ -39,6 +40,7 @@ from couchbase.auth import (CertificateAuthenticator,
 from couchbase.common.subdocument import ArrayValues
 from couchbase.common.transactions.transaction_query_results import TransactionQueryResults
 from couchbase.common.warnings import CouchbaseDeprecationWarning
+from couchbase.conversational_query import ConversationalModelCredential
 from couchbase.durability import ClientDurability
 from couchbase.encryption import EncryptionResult, Key
 from couchbase.exceptions import TransactionsErrorContext
@@ -65,7 +67,10 @@ from couchbase.management.users import (Group,
                                         RoleAndOrigins,
                                         User)
 from couchbase.management.views import DesignDocument, View
-from couchbase.options import ClusterOptions, UnsignedInt64
+from couchbase.options import (ClusterOptions,
+                               ConversationalModelOptions,
+                               ConversationalQueryOptions,
+                               UnsignedInt64)
 from couchbase.result import ValueResult
 from couchbase.search import SearchRequest
 from couchbase.search_scoring import ReciprocalRankFusion
@@ -107,6 +112,21 @@ class ReprUnitTests:
         lambda: EventingFunctionUrlAuthBasic('user', SECRET),
         lambda: EventingFunctionUrlAuthDigest('user', SECRET),
         lambda: EventingFunctionUrlAuthBearer(SECRET),
+        lambda: ConversationalModelCredential.capella('a@b.c', SECRET, 'org'),
+        lambda: ConversationalModelCredential.api_key(SECRET),
+        lambda: ConversationalModelOptions(name='m', raw={'token': SECRET}),
+        lambda: ConversationalQueryOptions(model=ConversationalModelOptions(raw={'token': SECRET}),
+                                           credential=ConversationalModelCredential.api_key(SECRET)),
+        # A wrong-typed raw, and a model given as a plain dict.
+        lambda: ConversationalModelOptions(raw=cast(Any, [SECRET])),
+        lambda: ConversationalQueryOptions(model=cast(Any, {'name': 'm', 'raw': {'token': SECRET}})),
+        # A model key the class does not name, and a credential that is not a ConversationalModelCredential.
+        lambda: ConversationalModelOptions(**cast(Any, {'api_key': SECRET})),
+        lambda: ConversationalQueryOptions(credential=cast(Any, SECRET)),
+        # A model given as a mapping that is not a dict, and the Query parameters that carry a model's credential.
+        lambda: ConversationalQueryOptions(model=cast(Any, MappingProxyType({'raw': {'token': SECRET}}))),
+        lambda: ConversationalQueryOptions(raw={'natural_cred': SECRET}),
+        lambda: ConversationalQueryOptions(raw={'natural_config': {'api_key': SECRET}}),
     ])
     def test_a_secret_is_redacted(self, build: Callable[[], Any]) -> None:
         text = repr(build())

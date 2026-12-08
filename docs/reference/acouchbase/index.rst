@@ -18,5 +18,6 @@ its operations take and return are in the :doc:`/reference/common/index`.
    /reference/acouchbase/binary_collection
    /reference/acouchbase/result
    /reference/acouchbase/datastructures
+   /reference/acouchbase/conversational_query
    /reference/acouchbase/transactions
    /reference/acouchbase/management/index

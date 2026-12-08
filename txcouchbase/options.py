@@ -34,6 +34,8 @@ __all__ = [
     'ConfigProfile',
     'ConfigProfiles',
     'ConstrainedInt',
+    'ConversationalModelOptions',
+    'ConversationalQueryOptions',
     'DecrementMultiOptions',
     'DecrementOptions',
     'DeltaValue',
@@ -124,6 +126,8 @@ from couchbase.common.options import ClusterOrphanReportingOptions  # noqa: F401
 from couchbase.common.options import ClusterTimeoutOptions  # noqa: F401
 from couchbase.common.options import ClusterTracingOptions  # noqa: F401
 from couchbase.common.options import ConstrainedInt  # noqa: F401
+from couchbase.common.options import ConversationalModelOptions  # noqa: F401
+from couchbase.common.options import ConversationalQueryOptions  # noqa: F401
 from couchbase.common.options import DecrementMultiOptions  # noqa: F401
 from couchbase.common.options import DecrementOptions  # noqa: F401
 from couchbase.common.options import DeltaValue  # noqa: F401
