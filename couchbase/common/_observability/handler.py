@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -106,6 +107,8 @@ _RFC_DURABILITY_NAMES: dict[int, str] = {
     DurabilityLevel.MAJORITY_AND_PERSIST_TO_ACTIVE: 'majority_and_persist_active',
     DurabilityLevel.PERSIST_TO_MAJORITY: 'persist_majority',
 }
+# `[default:]bucket.scope`; a backtick-quoted part may contain dots (bucket names can).
+_QUERY_CONTEXT_PATTERN = re.compile(r'(?:default:)?(?:`([^`]+)`|([^.`]+))\.(?:`([^`]+)`|([^.`]+))')
 # A multi or datastructure operation is metered as the operations it is made of, never itself.
 _METERED_BY_PART = (OpKind.KeyValueMulti, OpKind.Datastructure)
 
@@ -323,17 +326,12 @@ class ObservableRequestHandler:
         return handler
 
     @staticmethod
-    def get_query_context_components(query_context: str,
-                                     is_analytics: bool | None = False) -> tuple[str, str] | None:
-        if is_analytics:
-            components = query_context.replace('default:', '').split('.')
-        else:
-            components = query_context.split('.')
-        if len(components) == 2:
-            bucket_name = components[0].replace('`', '')
-            scope_name = components[1].replace('`', '')
-            return bucket_name, scope_name
-        return None
+    def get_query_context_components(query_context: str) -> tuple[str, str] | None:
+        match = _QUERY_CONTEXT_PATTERN.fullmatch(query_context)
+        if match is None:
+            return None
+        quoted_bucket, bucket, quoted_scope, scope = match.groups()
+        return quoted_bucket or bucket, quoted_scope or scope
 
     @staticmethod
     def maybe_get_parent_span(span: SpanProtocol | None = None,
