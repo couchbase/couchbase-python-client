@@ -157,5 +157,7 @@ class ClusterRequestBuilder:
             service_types = [ServiceType(st.value) for st in ServiceType]
 
         desired_state = final_args.get("desired_state", ClusterState.Online)
+        if desired_state == ClusterState.Offline:
+            raise InvalidArgumentException('ClusterState.Offline is not a valid desired_state.')
         service_types_set = set(map(lambda st: st.value if isinstance(st, ServiceType) else st, service_types))
         return WaitUntilReadyRequest(timeout, desired_state, service_types_set)

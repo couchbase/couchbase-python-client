@@ -274,6 +274,7 @@ not_generated:
     - couchbase/tests/classic_bindings_t.py
     - couchbase/tests/classic_connect_options_t.py
     - couchbase/tests/classic_streaming_t.py
+    - couchbase/tests/classic_wait_until_ready_t.py
     - couchbase/tests/classic_wire_t.py
     - couchbase/tests/cluster_options_completeness_t.py
     - couchbase/tests/cluster_req_builder_t.py
