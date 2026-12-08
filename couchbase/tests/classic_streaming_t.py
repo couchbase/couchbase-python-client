@@ -572,8 +572,8 @@ class QueryStreamSpecUnitTests:
         attrs = QueryStreamSpec(kwargs, DefaultJsonSerializer()).span_attributes(kwargs)
         assert attrs['statement'] == 'q'
         assert attrs['query_params'] is kwargs
+        assert attrs.get('bucket_name') == 'b'
         assert attrs.get('scope_name') == 's'
-        assert attrs.get('bucket_name') is not None
 
     def test_span_attributes_without_a_query_context(self) -> None:
         kwargs = {'statement': 'q'}
@@ -597,6 +597,43 @@ class QueryStreamSpecUnitTests:
 
     def test_no_metadata_is_none(self) -> None:
         assert QueryStreamSpec({}, DefaultJsonSerializer()).decode_final_metadata({}) is None
+
+
+class QueryContextComponentsUnitTests:
+
+    @pytest.mark.parametrize('query_context, expected', [
+        ('`b`.`s`', ('b', 's')),
+        ('b.s', ('b', 's')),
+        ('default:`b`.`s`', ('b', 's')),
+        ('default:b.s', ('b', 's')),
+        ('`my.bucket`.`_default`', ('my.bucket', '_default')),
+        ('default:`my.bucket`.`_default`', ('my.bucket', '_default')),
+        ('`b`.s', ('b', 's')),
+    ])
+    def test_parses_bucket_and_scope(self, query_context: str, expected: tuple[str, str]) -> None:
+        assert ObservableRequestHandler.get_query_context_components(query_context) == expected
+
+    @pytest.mark.parametrize('query_context', [
+        '',
+        'b',
+        '`b`',
+        'b.s.c',
+        'my.bucket._default',
+        '`b`.`s`.`c`',
+        '`b.`s`',
+        '``.`s`',
+        'b.',
+        '.s',
+        'other:`b`.`s`',
+    ])
+    def test_malformed_input_is_none(self, query_context: str) -> None:
+        assert ObservableRequestHandler.get_query_context_components(query_context) is None
+
+    def test_dotted_bucket_reaches_the_span_attributes(self) -> None:
+        kwargs = {'statement': 'q', 'query_context': '`my.bucket`.`_default`'}
+        attrs = QueryStreamSpec(kwargs, DefaultJsonSerializer()).span_attributes(kwargs)
+        assert attrs.get('bucket_name') == 'my.bucket'
+        assert attrs.get('scope_name') == '_default'
 
 
 class AnalyticsStreamSpecUnitTests:

@@ -384,7 +384,7 @@ class AnalyticsStreamSpec(ClassicStreamSpec[Any, AnalyticsMetaData]):
         attrs: OpAttributeOptions = {'statement': kwargs.get('statement'), 'query_params': kwargs}
         scope_qualifier = kwargs.get('scope_qualifier', None)
         if scope_qualifier:
-            components = ObservableRequestHandler.get_query_context_components(scope_qualifier, is_analytics=True)
+            components = ObservableRequestHandler.get_query_context_components(scope_qualifier)
             if components is not None:
                 attrs['bucket_name'], attrs['scope_name'] = components
         return attrs
