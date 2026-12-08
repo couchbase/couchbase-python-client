@@ -201,6 +201,8 @@ class Cluster:
         Raises:
             :class:`~couchbase.exceptions.UnAmbiguousTimeoutException`: If the specified timeout is reached prior to
                 the cluster being ready for use.
+            :class:`~couchbase.exceptions.InvalidArgumentException`: If ``desired_state`` is
+                :attr:`~couchbase.diagnostics.ClusterState.Offline`.
         """
         return self._impl.wait_until_ready_deferred(timeout, opts, **kwargs)
 

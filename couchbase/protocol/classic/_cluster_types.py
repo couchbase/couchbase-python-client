@@ -28,13 +28,13 @@ from couchbase.common._observability import ObservableRequestHandler
 from couchbase.common._option_diagnostics import OptionsBlock
 from couchbase.common._redaction import enable as enable_log_redaction
 from couchbase.common._transforms import timedelta_as_milliseconds
+from couchbase.common.diagnostics import ClusterState
 from couchbase.common.protocol import CouchbaseProtocol
 from couchbase.protocol.classic._bindings import ClusterMgmtBinding, ConnectionBinding
 from couchbase.protocol.classic._wire import mapped
 
 if TYPE_CHECKING:
     from couchbase.common._cluster_settings import ClusterSettings
-    from couchbase.common.diagnostics import ClusterState
     from couchbase.protocol.classic._analytics import AnalyticsQuery
     from couchbase.protocol.classic._n1ql import N1QLQuery
     from couchbase.protocol.classic._search import SearchQueryBuilder
@@ -239,3 +239,9 @@ class WaitUntilReadyRequest:
     timeout: timedelta
     desired_state: ClusterState
     service_types: set[str]
+
+    def is_met_by(self, state: ClusterState) -> bool:
+        # Online satisfies a Degraded request (RFC 0061).
+        if self.desired_state == ClusterState.Degraded:
+            return state in (ClusterState.Degraded, ClusterState.Online)
+        return state == self.desired_state

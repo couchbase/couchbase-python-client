@@ -427,7 +427,7 @@ class AsyncClusterImpl:
                 await self._ping(ping_req)
                 diag_res = await self._diagnostics(diag_req)
 
-            if diag_res.state == req.desired_state:
+            if req.is_met_by(diag_res.state):
                 break
 
             current_time = time.monotonic()

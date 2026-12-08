@@ -1142,7 +1142,8 @@ class WaitUntilReadyOptions(dict):
 
     Args:
         desired_state (:class:`~couchbase.diagnostics.ClusterState`, optional): The desired state to wait for in order
-            to determine the cluster or bucket is ready. Defaults to `Online`.
+            to determine the cluster or bucket is ready. Defaults to `Online`. `Online` also satisfies `Degraded`.
+            `Offline` is refused with :class:`~couchbase.exceptions.InvalidArgumentException`.
         service_types (Iterable[:class:`~couchbase.diagnostics.ServiceType`] | Iterable[str], optional): The services
             which should be pinged. Either every element is a :class:`~couchbase.diagnostics.ServiceType` or every
             element is its ``.value`` string; the two forms are equivalent and are not intended to be mixed within one
