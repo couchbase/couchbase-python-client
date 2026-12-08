@@ -25,7 +25,9 @@ from typing import TYPE_CHECKING, Any
 from couchbase.common._streaming import (AsyncStreamingExecutor,
                                          FinalMetadataT,
                                          RowT)
-from couchbase.protocol.classic._streaming import ClassicStream, ClassicStreamSpec
+from couchbase.protocol.classic._streaming import (_NO_ITEM,
+                                                   ClassicStream,
+                                                   ClassicStreamSpec)
 
 if TYPE_CHECKING:
     from couchbase.common._observability import ObservableRequestHandler
@@ -74,6 +76,16 @@ class ClassicAsyncStreamingExecutor(AsyncStreamingExecutor[RowT, FinalMetadataT]
                                      obs_handler=obs_handler,
                                      streaming_timeout=streaming_timeout)
         self._loop = loop
+        # The first item, waited for by peek() and not yet taken.
+        self._first: Any = _NO_ITEM
+
+    async def peek(self) -> Any:
+        """Wait for the row stream's first item and return it without taking it.  If the wait is cancelled, the
+        caller ends the stream, as with the blocking peek.
+        """
+        if self._first is _NO_ITEM:
+            self._first = await self._next_item()
+        return self._first
 
     async def submit(self) -> None:
         if self._stream.streams_rows:
@@ -86,7 +98,10 @@ class ClassicAsyncStreamingExecutor(AsyncStreamingExecutor[RowT, FinalMetadataT]
     async def next_row(self) -> RowT:
         if self._stream.streams_rows:
             # A row stream ends its span at its terminal, through finalize.
-            return self._stream.accept(await self._next_item(), StopAsyncIteration)
+            item, self._first = self._first, _NO_ITEM
+            if item is _NO_ITEM:
+                item = await self._next_item()
+            return self._stream.accept(item, StopAsyncIteration)
         # The rows are already queued, so without this a drain would hold the loop to the last row.
         await asyncio.sleep(0)
         row = self._stream.fetch(StopAsyncIteration)

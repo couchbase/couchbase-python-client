@@ -217,6 +217,24 @@ class AsyncRowIterator(Generic[RowT, FinalMetadataT]):
     def done_streaming(self) -> bool:
         return self._done
 
+    async def start(self) -> None:
+        """Submit the request, if it has not been.  The first fetch does this."""
+        if self._started:
+            return
+        self._started = True
+        try:
+            await self._executor.submit()
+        except CouchbaseException as ex:
+            self._terminate(ex)
+            raise
+        except Exception as ex:
+            err = InternalSDKException(str(ex))
+            self._terminate(err)
+            raise err
+        except BaseException as ex:
+            self._terminate(ex)
+            raise
+
     def final_metadata(self) -> FinalMetadataT | None:
         return self._executor.final_metadata()
 
@@ -242,10 +260,9 @@ class AsyncRowIterator(Generic[RowT, FinalMetadataT]):
     async def __anext__(self) -> RowT:
         if self._done:
             raise StopAsyncIteration
+        if not self._started:
+            await self.start()
         try:
-            if not self._started:
-                self._started = True
-                await self._executor.submit()
             return await self._executor.next_row()
         except StopAsyncIteration:
             self._terminate()

@@ -380,6 +380,44 @@ class ClassicAsyncRowStreamUnitTests:
         row_stream.answer_from_a_core_thread(None)
         await asyncio.sleep(0)
 
+    @pytest.mark.asyncio
+    async def test_peek_returns_the_first_item_and_the_next_row_takes_it_once(self) -> None:
+        rows, row_stream, _ = _row_stream_rows()
+        executor = _executor_of(rows)
+        await rows.start()
+        task = asyncio.ensure_future(executor.peek())
+        await _until_requested(row_stream)
+        row_stream.answer_from_a_core_thread(b'{"a": 1}')
+        assert await asyncio.wait_for(task, 5) == b'{"a": 1}'
+        # A second peek asks the core for nothing.
+        assert await executor.peek() == b'{"a": 1}'
+        assert row_stream.requests == 1
+        assert await asyncio.wait_for(rows.__anext__(), 5) == {'a': 1}
+        assert row_stream.requests == 1
+        task = asyncio.ensure_future(rows.__anext__())
+        await _until_requested(row_stream)
+        row_stream.answer_from_a_core_thread(SimpleNamespace(raw_result={'metadata': None}))
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(task, 5)
+        assert row_stream.requests == 2
+
+    @pytest.mark.asyncio
+    async def test_a_peeked_error_is_still_raised_by_the_next_row(self) -> None:
+        rows, row_stream, _ = _row_stream_rows()
+        await rows.start()
+        task = asyncio.ensure_future(_executor_of(rows).peek())
+        await _until_requested(row_stream)
+        row_stream.answer_from_a_core_thread(_CoreError(2, 'request_canceled'))
+        assert isinstance(await asyncio.wait_for(task, 5), _CoreError)
+        with pytest.raises(RequestCanceledException):
+            await asyncio.wait_for(rows.__anext__(), 5)
+        assert row_stream.requests == 1
+        assert row_stream.cancel_calls == 1
+
+
+def _executor_of(rows: AsyncRowIterator[Any, Any]) -> ClassicAsyncStreamingExecutor[Any, Any]:
+    return cast(ClassicAsyncStreamingExecutor[Any, Any], rows._executor)
+
 
 class _CoreError(pycbc_exception):
 

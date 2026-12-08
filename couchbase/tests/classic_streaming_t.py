@@ -584,6 +584,26 @@ class ClassicRowStreamUnitTests:
         assert connection.row_stream_calls == []
         assert len(connection.calls) == 1
 
+    def test_peek_returns_the_first_item_and_the_next_row_takes_it_once(self) -> None:
+        executor, row_stream, _ = _row_stream_executor([b'a', b'b', _final({'count': 2})])
+        executor.submit()
+        assert executor.peek() == b'a'
+        # A second peek waits for nothing more.
+        assert executor.peek() == b'a'
+        assert row_stream.takes == 1
+        assert executor.next_row() == "decoded:b'a'"
+        assert executor.next_row() == "decoded:b'b'"
+        with pytest.raises(StopIteration):
+            executor.next_row()
+        assert executor.final_metadata() == {'count': 2}
+
+    def test_a_peeked_error_is_still_raised_by_the_next_row(self) -> None:
+        executor, _, _ = _row_stream_executor([_CoreError()])
+        executor.submit()
+        assert isinstance(executor.peek(), _CoreError)
+        with pytest.raises(RequestCanceledException):
+            executor.next_row()
+
 
 class _TaggingSerializer(Serializer):
 

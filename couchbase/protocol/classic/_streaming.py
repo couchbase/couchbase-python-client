@@ -27,6 +27,7 @@ batches, waiting in the core without the GIL; the asyncio executor asks for one 
 
 from __future__ import annotations
 
+import itertools
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from typing import (TYPE_CHECKING,
@@ -314,6 +315,12 @@ class ClassicStreamingExecutor(StreamingExecutor[RowT, FinalMetadataT]):
         # The first row is the earliest point the buffered core is known to have answered.
         self._stream.end_span(None)
         return row
+
+    def peek(self) -> Any:
+        """Wait for the row stream's first item and return it without taking it."""
+        item = self._wait_for_item()
+        self._batch = itertools.chain((item,), self._batch)
+        return item
 
     def _wait_for_item(self) -> Any:
         item = next(self._batch, _NO_ITEM)

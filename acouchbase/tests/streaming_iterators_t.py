@@ -138,6 +138,32 @@ class AsyncRowIteratorUnitTests:
         assert executor.next_row_calls == 0
         assert executor.span_ends == [err]
 
+    @pytest.mark.asyncio
+    async def test_start_submits_once_and_the_first_fetch_does_not_submit_again(self) -> None:
+        executor = _FakeExecutor(rows=['row-1'])
+        rows = AsyncRowIterator(executor)
+        await rows.start()
+        await rows.start()
+        assert executor.submit_calls == 1
+        assert rows.started_streaming is True
+        assert await rows.__anext__() == 'row-1'
+        assert executor.submit_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failed_start_is_converted_to_internal_and_ends_the_iteration(self) -> None:
+        executor = _FakeExecutor(rows=['row-1'], submit_exc=RuntimeError('Connection not initialized'))
+        rows = AsyncRowIterator(executor)
+        with pytest.raises(InternalSDKException) as exc_info:
+            await rows.start()
+        assert 'Connection not initialized' in str(exc_info.value)
+        assert executor.span_ends == [exc_info.value]
+        # Once failed, a second start sends nothing and the rows have ended.
+        await rows.start()
+        assert executor.submit_calls == 1
+        with pytest.raises(StopAsyncIteration):
+            await rows.__anext__()
+        assert executor.next_row_calls == 0
+
     @pytest.mark.parametrize('exc', [KeyboardInterrupt(), SystemExit()], ids=lambda e: type(e).__name__)
     @pytest.mark.asyncio
     async def test_interpreter_signals_propagate_unconverted(self, exc: BaseException) -> None:
