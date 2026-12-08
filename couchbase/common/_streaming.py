@@ -32,6 +32,7 @@ branch: a cancellation still ends the span and cancels the stream, and is re-rai
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from abc import ABC, abstractmethod
 from typing import Generic, TypeVar
 
@@ -54,10 +55,16 @@ class _ExecutorBase(ABC, Generic[_RowT_co, _FinalMetadataT_co]):
         """The value read after the last row, and ``None`` until the rows are done."""
 
     def finalize(self, exc: BaseException | None = None) -> None:
-        """End the request: its span, then on an error the stream, then what the side holds."""
-        self._end_span(exc)
+        """End the request: on an error the stream, then its span, then what the side holds.
+
+        The stream is cancelled first, as `_close` does, because a row stream's core span is set only once
+        the stream has ended.  A cancel that fails is dropped, so the caller still gets ``exc`` and the span
+        still ends.
+        """
         if exc is not None:
-            self._cancel()
+            with contextlib.suppress(Exception):
+                self._cancel()
+        self._end_span(exc)
         self._release()
 
     @abstractmethod
@@ -73,9 +80,11 @@ class _ExecutorBase(ABC, Generic[_RowT_co, _FinalMetadataT_co]):
 
     def _close(self) -> None:
         # A close is a cancel the caller asked for, so the span ends without an error.
-        self._cancel()
-        self._end_span(None)
-        self._release()
+        try:
+            self._cancel()
+        finally:
+            self._end_span(None)
+            self._release()
 
 
 class StreamingExecutor(_ExecutorBase[_RowT_co, _FinalMetadataT_co]):

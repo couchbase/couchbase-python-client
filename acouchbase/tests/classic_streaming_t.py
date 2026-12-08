@@ -95,12 +95,19 @@ class _Handler:
     def __init__(self) -> None:
         self.http_spans = 0
         self.exits: list[tuple[type[BaseException] | None, BaseException | None]] = []
+        self.core_spans: list[tuple[Any, bool]] = []
         self.is_legacy_tracer = False
         self.legacy_request_span = None
         self.wrapper_span_name = 'wrapper'
 
     def create_http_span(self, **options: Any) -> None:
         self.http_spans += 1
+
+    def process_meter_end(self, exc_val: BaseException | None = None) -> None:
+        pass
+
+    def process_core_span(self, core_span: Any, exc_val: BaseException | None = None) -> None:
+        self.core_spans.append((core_span, exc_val is not None))
 
     def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: Any) -> None:
         self.exits.append((exc_type, exc_val))
@@ -235,13 +242,16 @@ class _RowStream:
         self.waiting: Any = None
         self.requests = 0
         self.cancel_calls = 0
-        self.core_span = 'core-span'
+        # As the binding sets it: once the stream has handed out its last item or been cancelled.
+        self.core_span: str | None = None
 
     def request_row(self, callback: Any) -> None:
         self.requests += 1
         self.waiting = callback
 
     def answer_from_a_core_thread(self, item: Any) -> None:
+        if not isinstance(item, bytes):
+            self.core_span = 'core-span'
         callback, self.waiting = self.waiting, None
         thread = threading.Thread(target=callback, args=(item,))
         thread.start()
@@ -249,6 +259,7 @@ class _RowStream:
 
     def cancel(self) -> None:
         self.cancel_calls += 1
+        self.core_span = 'core-span'
 
 
 class _ReadAheadStream(_RowStream):
@@ -273,14 +284,16 @@ class _RowStreamConnection:
         raise AssertionError('an adhoc query streams row_stream')
 
 
-def _row_stream_rows() -> tuple[AsyncRowIterator[Any, Any], _RowStream, _RowStreamConnection]:
+def _row_stream_rows(handler: _Handler | None = None
+                     ) -> tuple[AsyncRowIterator[Any, Any], _RowStream, _RowStreamConnection]:
     row_stream = _RowStream()
     connection = _RowStreamConnection(row_stream)
     executor = ClassicAsyncStreamingExecutor(cast(pycbc_connection, connection),
                                              QueryStreamSpec({'statement': 'q'},
                                                              DefaultJsonSerializer(),
                                                              stream_rows=True),
-                                             asyncio.get_running_loop())
+                                             asyncio.get_running_loop(),
+                                             obs_handler=cast(ObservableRequestHandler | None, handler))
     return AsyncRowIterator(executor), row_stream, connection
 
 
@@ -353,13 +366,16 @@ class ClassicAsyncRowStreamUnitTests:
 
     @pytest.mark.asyncio
     async def test_cancelling_the_waiting_task_cancels_the_stream(self) -> None:
-        rows, row_stream, _ = _row_stream_rows()
+        handler = _Handler()
+        rows, row_stream, _ = _row_stream_rows(handler)
         task = asyncio.ensure_future(rows.__anext__())
         await _until_requested(row_stream)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
         assert row_stream.cancel_calls == 1
+        # The span ends with the error, from the core span the cancel produced.
+        assert handler.core_spans == [('core-span', True)]
         # The core's late answer finds nothing waiting.
         row_stream.answer_from_a_core_thread(None)
         await asyncio.sleep(0)

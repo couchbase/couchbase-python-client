@@ -223,17 +223,20 @@ class ClassicStream(Generic[RowT, FinalMetadataT]):
             return
         self._span_ended = True
         core_result = self._row_stream if self._row_stream is not None else self._streamed_result
-        if self._obs_handler and core_result is None:
-            # The binding raised, so there is no core span to end the span with.
+        core_span = getattr(core_result, 'core_span', None)
+        if self._obs_handler and (core_result is None
+                                  or core_span is None and not self._obs_handler.is_legacy_tracer):
+            # The binding raised, or the core has not ended the request (a cancel that failed), so there is
+            # no core span to end the span with.
             self._obs_handler.__exit__(type(exc) if exc is not None else None, exc, None)
-        elif self._obs_handler and core_result is not None:
+        elif self._obs_handler:
             self._obs_handler.process_meter_end(exc_val=exc)
             # TODO(PYCBC-1746): Update once legacy tracing logic is removed
             if self._obs_handler.is_legacy_tracer:
                 # the handler knows how to handle this legacy situation (essentially just ends the span)
                 self._obs_handler.process_core_span(None)
-            elif hasattr(core_result, 'core_span'):
-                self._obs_handler.process_core_span(core_result.core_span, exc_val=exc)
+            else:
+                self._obs_handler.process_core_span(core_span, exc_val=exc)
 
     def cancel(self) -> None:
         """Unblock a read still waiting on the core, rather than wait for the whole server-side operation.

@@ -987,6 +987,8 @@ class WrappedSpan:
                           core_spans: list[CoreChildSpan],
                           parent_span: SpanProtocol | WrappedSpan | None = None) -> None:
         for span in core_spans:
+            # A request given up before its response has a child the core has not ended, whose end is 0.
+            span['end'] = span['end'] or now_ns()
             if span['name'] == _ATTR_DISPATCH_SPAN_NAME:
                 self._build_dispatch_core_span(span, parent_span=parent_span)
             else:

@@ -16,15 +16,21 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 
 from couchbase.common._observability import ObservableRequestHandler
 from couchbase.common._observability.handler import OpAttributeOptions
-from couchbase.common._observability.no_op import NoOpSpan
+from couchbase.common._observability.no_op import NoOpMeter, NoOpSpan
+from couchbase.common._observability.observability_types import (ObservabilityInstruments,
+                                                                 TracerProtocol,
+                                                                 WrappedTracer)
+from couchbase.common._operations import Op
 from couchbase.common._streaming import RowIterator
 from couchbase.common.analytics import AnalyticsMetaData
 from couchbase.common.exceptions import _ExceptionInfo
@@ -48,6 +54,7 @@ from couchbase.protocol.classic._streaming import (AnalyticsStreamSpec,
 from couchbase.result import ScanResultIterable
 from couchbase.serializer import DefaultJsonSerializer, Serializer
 from couchbase.transcoder import JSONTranscoder
+from tests.observability_test_impls import RecordingTracer
 from tests.test_features import TestProtocol
 
 # What is checked here is classic's streaming executors and stream specs.
@@ -387,16 +394,22 @@ class _RowStream:
         self._held: Any = None
         self.takes = 0
         self.cancel_calls = 0
-        self.core_span = 'core-span'
+        # As the binding sets it: once the stream has handed out its last item or been cancelled.
+        self.core_span: str | None = None
 
     def take_rows(self, timeout: float) -> list[Any] | None:
         self.takes += 1
         if self._hold:
             if not self._released.wait(timeout):
                 return None
-            return [self._held]
+            return self._ended_by([self._held])
         batch, self._items = self._items[:self._batch], self._items[self._batch:]
-        return batch or [None]
+        return self._ended_by(batch or [None])
+
+    def _ended_by(self, batch: list[Any]) -> list[Any]:
+        if not all(isinstance(item, bytes) for item in batch):
+            self.core_span = 'core-span'
+        return batch
 
     def release(self, item: Any) -> None:
         self._held = item
@@ -404,6 +417,7 @@ class _RowStream:
 
     def cancel(self) -> None:
         self.cancel_calls += 1
+        self.core_span = 'core-span'
 
 
 class _RowStreamConnection(_Connection):
@@ -514,6 +528,54 @@ class ClassicRowStreamUnitTests:
         executor.close()
         assert row_stream.cancel_calls == 1
         assert handler.core_spans == [('core-span', False)]
+
+    def test_giving_up_while_waiting_ends_the_span_with_the_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Ctrl-C during a wait.  The core span exists only once the cancel has ended the stream.
+        handler = _Handler()
+        executor, row_stream, _ = _row_stream_executor([], obs_handler=cast(ObservableRequestHandler, handler))
+        interrupt = KeyboardInterrupt()
+        monkeypatch.setattr(row_stream, 'take_rows', Mock(side_effect=interrupt))
+        with pytest.raises(KeyboardInterrupt):
+            next(iter(RowIterator(executor)))
+        assert row_stream.cancel_calls == 1
+        assert handler.meter_ends == [interrupt]
+        assert handler.core_spans == [('core-span', True)]
+
+    def test_a_failing_cancel_neither_hides_the_error_nor_leaves_the_span_open(
+            self, monkeypatch: pytest.MonkeyPatch) -> None:
+        handler = _Handler()
+        executor, row_stream, _ = _row_stream_executor([], obs_handler=cast(ObservableRequestHandler, handler))
+        interrupt = KeyboardInterrupt()
+        monkeypatch.setattr(row_stream, 'take_rows', Mock(side_effect=interrupt))
+        monkeypatch.setattr(row_stream, 'cancel', Mock(side_effect=RuntimeError('cancel failed')))
+        with pytest.raises(KeyboardInterrupt):
+            next(iter(RowIterator(executor)))
+        # No core span came, so the span is ended without one.
+        assert handler.exits == [(KeyboardInterrupt, interrupt)]
+        assert handler.core_spans == []
+
+    def test_a_close_whose_cancel_fails_still_ends_the_span(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        handler = _Handler()
+        executor, row_stream, _ = _row_stream_executor([b'a'], obs_handler=cast(ObservableRequestHandler, handler))
+        executor.submit()
+        monkeypatch.setattr(row_stream, 'cancel', Mock(side_effect=RuntimeError('cancel failed')))
+        with pytest.raises(RuntimeError):
+            executor.close()
+        assert handler.exits == [(None, None)]
+
+    def test_a_dispatch_the_core_has_not_ended_ends_with_the_request(self) -> None:
+        # A request given up before its response: the core span's dispatch child has no end yet (0).
+        tracer = RecordingTracer()
+        wrapped = WrappedTracer(cast(TracerProtocol, tracer), False)
+        handler = ObservableRequestHandler(Op.Query, ObservabilityInstruments(wrapped, NoOpMeter()))
+        handler.create_http_span(statement='q', use_now_as_start_time=True)
+        dispatched = time.time_ns()
+        handler.process_core_span({'attributes': {},
+                                   'children': [{'name': 'dispatch_to_server', 'start': dispatched, 'end': 0,
+                                                 'attributes': {}}]},
+                                  exc_val=KeyboardInterrupt())
+        [dispatch] = tracer.spans[0].children
+        assert dispatch.end_time is not None and dispatch.end_time >= dispatched
 
     def test_twisted_keeps_the_buffered_path(self) -> None:
         # Twisted hands out rows only once the whole response is queued.
