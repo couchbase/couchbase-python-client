@@ -64,6 +64,7 @@ class ThresholdLoggingTestSuite:
         'test_ignore_below_threshold',
         'test_multiple_services',
         'test_reads_every_tracing_option',
+        'test_remote_socket_falls_back_to_server_address',
         'test_sequential_multi_dispatch_accumulation',
         'test_span_conversion_with_all_attributes',
         'test_span_end_is_idempotent',
@@ -122,7 +123,7 @@ class ThresholdLoggingTestSuite:
         service_type, record, _ = reporter.records[0]
         assert service_type == ServiceType.KeyValue
         assert record['operation_name'] == 'test_operation'
-        assert record['total_duration_us'] == 1000.0
+        assert record['total_duration_us'] == 1000
 
     def test_ignore_below_threshold(
         self,
@@ -159,7 +160,7 @@ class ThresholdLoggingTestSuite:
         assert len(reporter.records) == 1
         service_type, record, _ = reporter.records[0]
         assert service_type == ServiceType.KeyValue
-        assert record['last_dispatch_duration_us'] == 200.0
+        assert record['last_dispatch_duration_us'] == 200
 
     def test_span_end_is_idempotent(
         self,
@@ -176,7 +177,7 @@ class ThresholdLoggingTestSuite:
 
         assert len(reporter.records) == 1
         _, record, _ = reporter.records[0]
-        assert record['total_duration_us'] == 1000.0
+        assert record['total_duration_us'] == 1000
 
     def test_exceeding_sample_size(
         self,
@@ -275,7 +276,8 @@ class ThresholdLoggingTestSuite:
         encode_start_ns = op_start_ns + 100_000
         encode_end_ns = encode_start_ns + 100_000
         dispatch_start_ns = encode_end_ns + 200_000
-        dispatch_end_ns = dispatch_start_ns + 400_000
+        # Sub-microsecond remainders, so a fractional conversion would show.
+        dispatch_end_ns = dispatch_start_ns + 400_500
 
         op_span = self.kv_span(tracer, 'replace', op_start_ns)
         op_span.set_attribute(OpAttributeName.BucketName.value, 'default')
@@ -300,29 +302,57 @@ class ThresholdLoggingTestSuite:
         dispatch_span.set_attribute(DispatchAttributeName.ServerDuration.value, 300)
         dispatch_span.end(end_time=dispatch_end_ns)
 
-        op_span.end(end_time=op_start_ns + 1_000_000)
+        op_span.end(end_time=op_start_ns + 1_000_999)
 
         kv_items, _ = tracer._reporter._queues[ServiceType.KeyValue].drain()
         assert len(kv_items) == 1
         record = kv_items[0]
 
         # Compared as one mapping rather than as twenty separate asserts, so a failure names
-        # every field that moved instead of stopping at the first.  The two socket strings are
-        # the only derived fields here: the conversion joins each address to its port.
+        # every field that moved instead of stopping at the first.  The remote socket is the
+        # peer the core dispatched to, as the core's own threshold log reports it.
         expected = {'operation_name': 'replace',
-                    'total_duration_us': 1000.0,
-                    'encode_duration_us': 100.0,
-                    'last_dispatch_duration_us': 400.0,
-                    'total_dispatch_duration_us': 400.0,
-                    'last_server_duration_us': 300.0,
-                    'total_server_duration_us': 300.0,
+                    'total_duration_us': 1000,
+                    'encode_duration_us': 100,
+                    'last_dispatch_duration_us': 400,
+                    'total_dispatch_duration_us': 400,
+                    'last_server_duration_us': 300,
+                    'total_server_duration_us': 300,
                     'last_local_id': 'local1',
                     'operation_id': 'op1',
-                    'last_local_socket': '1.2.3.4:11210',
-                    'last_remote_socket': '1.2.3.5:11210'}
+                    'last_remote_socket': '1.2.3.4:11210'}
         missing = [key for key in expected if key not in record]
         assert not missing, f'record is missing {missing}; it holds {sorted(record)}'
         assert {key: record[key] for key in expected} == expected
+        # RFC 0067 types the durations as uint; 1000 == 1000.0 would hide a float.
+        not_int = {k: v for k, v in record.items() if k.endswith('_duration_us') and type(v) is not int}
+        assert not not_int, f'durations that are not ints: {not_int}'
+        # No dispatch span carries a local address, so the field is left out rather than guessed.
+        assert 'last_local_socket' not in record
+
+    def test_remote_socket_falls_back_to_server_address(
+        self,
+        make_tracer: Callable[[dict[str, Any]], ThresholdLoggingTracer],
+    ) -> None:
+        # The couchbase2 shape: its dispatch span records the server address and no peer.
+        tracer = make_tracer({'tracing_threshold_kv': KV_THRESHOLD,
+                              'tracing_threshold_queue_size': 10,
+                              'tracing_threshold_queue_flush_interval': NO_AUTO_EMIT})
+
+        op_start_ns = time_ns() - 1_000_000
+        op_span = self.kv_span(tracer, 'get', op_start_ns)
+        dispatch_span = tracer.request_span(OpAttributeName.DispatchSpanName.value,
+                                            parent_span=op_span,
+                                            start_time=op_start_ns + 100_000)
+        dispatch_span.set_attribute(DispatchAttributeName.ServerAddress.value, 'node1.example.com')
+        dispatch_span.set_attribute(DispatchAttributeName.ServerPort.value, 18098)
+        dispatch_span.end(end_time=op_start_ns + 500_000)
+        op_span.end(end_time=op_start_ns + 1_000_000)
+
+        kv_items, _ = tracer._reporter._queues[ServiceType.KeyValue].drain()
+        assert len(kv_items) == 1
+        assert kv_items[0]['last_remote_socket'] == 'node1.example.com:18098'
+        assert 'last_local_socket' not in kv_items[0]
 
     def test_sequential_multi_dispatch_accumulation(
         self,
@@ -454,11 +484,11 @@ class ThresholdLoggingTestSuite:
         # thread's local id rather than as a raised exception.
         for service_type, record, _ in reporter.records:
             assert service_type == ServiceType.KeyValue
-            assert record['encode_duration_us'] == 150.0
-            assert record['last_dispatch_duration_us'] == 400.0
-            assert record['total_dispatch_duration_us'] == 400.0
-            assert record['last_server_duration_us'] == 300.0
-            assert record['total_server_duration_us'] == 300.0
+            assert record['encode_duration_us'] == 150
+            assert record['last_dispatch_duration_us'] == 400
+            assert record['total_dispatch_duration_us'] == 400
+            assert record['last_server_duration_us'] == 300
+            assert record['total_server_duration_us'] == 300
             thread_id = record['operation_name'].removeprefix('parent_')
             assert record['last_local_id'] == f'local_{thread_id}'
             assert record['operation_id'] == f'op_{thread_id}'

@@ -99,6 +99,13 @@ class OpAttributeOptions(TypedDict, total=False):
 
 _KV_SERVICE_VALUE = ServiceType.KeyValue.value
 _NOOP_OBS_HANDLER_CTX = contextlib.nullcontext()
+# RFC 0067 span names, which the core's spans also use; to_server_str keeps the server's names.
+_RFC_DURABILITY_NAMES: dict[int, str] = {
+    DurabilityLevel.NONE: 'none',
+    DurabilityLevel.MAJORITY: 'majority',
+    DurabilityLevel.MAJORITY_AND_PERSIST_TO_ACTIVE: 'majority_and_persist_active',
+    DurabilityLevel.PERSIST_TO_MAJORITY: 'persist_majority',
+}
 # A multi or datastructure operation is metered as the operations it is made of, never itself.
 _METERED_BY_PART = (OpKind.KeyValueMulti, OpKind.Datastructure)
 
@@ -806,7 +813,7 @@ class WrappedSpan:
 
     def add_kv_durability_attribute(self, durability: DurabilityLevel) -> None:
         self._request_span.set_attribute(_ATTR_DURABILITY_LEVEL,
-                                         DurabilityLevel.to_server_str(durability))
+                                         _RFC_DURABILITY_NAMES.get(durability, 'none'))
 
     def maybe_add_encoding_span(self, encoding_fn: Callable[..., tuple[bytes, int]]) -> tuple[bytes, int]:
         # legacy operations did not create an encoding span; not support now

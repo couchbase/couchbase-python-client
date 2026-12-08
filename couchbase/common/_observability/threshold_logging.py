@@ -56,7 +56,7 @@ logger = logging.getLogger('couchbase.threshold')
 
 T = TypeVar('T')
 
-ThresholdLogRecord = Mapping[str, str | int | float]
+ThresholdLogRecord = Mapping[str, str | int]
 
 
 class ThresholdLoggingAttributeName(Enum):
@@ -65,7 +65,6 @@ class ThresholdLoggingAttributeName(Enum):
     OperationId = 'operation_id'
     LastDispatchDuration = 'last_dispatch_duration_us'
     LastLocalId = 'last_local_id'
-    LastLocalSocket = 'last_local_socket'
     LastRemoteSocket = 'last_remote_socket'
     LastServerDuration = 'last_server_duration_us'
     Timeout = 'timeout_ms'
@@ -161,7 +160,6 @@ class ThresholdLoggingSpanSnapshot:
     total_server_duration_ns: int
     local_id: str | None
     operation_id: str | None
-    local_socket: str | None
     remote_socket: str | None
 
 
@@ -295,7 +293,7 @@ class ThresholdLoggingSpan(RequestSpan):
         '_name', '_is_dispatch', '_parent_span', '_start_time_ns', '_tracer',
         '_events', '_status', '_end_time_ns',
         '_service_type', '_local_id', '_operation_id',
-        '_peer_address', '_peer_port', '_remote_address', '_remote_port',
+        '_peer_address', '_peer_port', '_server_address', '_server_port',
         '_encode_duration_ns', '_dispatch_duration_ns', '_server_duration_ns',
         '_total_dispatch_duration_ns', '_total_encode_duration_ns',
         '_total_server_duration_ns', '_total_duration_ns', '_span_snapshot',
@@ -330,8 +328,8 @@ class ThresholdLoggingSpan(RequestSpan):
         self._operation_id: str | None = None
         self._peer_address: str | None = None
         self._peer_port: int | None = None
-        self._remote_address: str | None = None
-        self._remote_port: int | None = None
+        self._server_address: str | None = None
+        self._server_port: int | None = None
         self._encode_duration_ns: int | None = None
         self._dispatch_duration_ns: int | None = None
         self._server_duration_ns: int | None = None
@@ -346,19 +344,12 @@ class ThresholdLoggingSpan(RequestSpan):
         return self._name
 
     @property
-    def local_socket(self) -> str | None:
-        if self._peer_address is not None or self._peer_port is not None:
-            address = self._peer_address or ''
-            port = self._peer_port or ''
-            return f'{address}:{port}'
-        return None
-
-    @property
     def remote_socket(self) -> str | None:
-        if self._remote_address is not None or self._remote_port is not None:
-            address = self._remote_address or ''
-            port = self._remote_port or ''
-            return f'{address}:{port}'
+        # The peer the core dispatched to, as its own threshold log reports; couchbase2 has only the server.
+        if self._peer_address is not None or self._peer_port is not None:
+            return f'{self._peer_address or ""}:{self._peer_port or ""}'
+        if self._server_address is not None or self._server_port is not None:
+            return f'{self._server_address or ""}:{self._server_port or ""}'
         return None
 
     def mark_dispatch(self) -> None:
@@ -402,9 +393,9 @@ class ThresholdLoggingSpan(RequestSpan):
             elif key == _DISP_PEER_PORT:
                 span._peer_port = int(cast(int, value))
             elif key == _DISP_SERVER_ADDRESS:
-                span._remote_address = str(value)
+                span._server_address = str(value)
             elif key == _DISP_SERVER_PORT:
-                span._remote_port = int(cast(int, value))
+                span._server_port = int(cast(int, value))
             span = span._parent_span
 
     def set_attributes(self, attributes: Mapping[str, SpanAttributeValue]) -> None:
@@ -433,9 +424,9 @@ class ThresholdLoggingSpan(RequestSpan):
                 elif key == _DISP_PEER_PORT:
                     span._peer_port = int(value)
                 elif key == _DISP_SERVER_ADDRESS:
-                    span._remote_address = str(value)
+                    span._server_address = str(value)
                 elif key == _DISP_SERVER_PORT:
-                    span._remote_port = int(value)
+                    span._server_port = int(value)
                 elif key == _ATTR_SERVICE:
                     span._service_type = ServiceType(value)
             if server_duration is not None:
@@ -483,7 +474,6 @@ class ThresholdLoggingSpan(RequestSpan):
             total_server_duration_ns=self._total_server_duration_ns,
             local_id=self._local_id,
             operation_id=self._operation_id,
-            local_socket=self.local_socket,
             remote_socket=self.remote_socket,
         )
         self._span_snapshot = snapshot
@@ -543,13 +533,13 @@ class ThresholdLoggingTracer(RequestTracer):
             return
 
         service_threshold_us = self._get_service_type_threshold(snapshot.service_type)
-        # convert to micros
-        span_total_duration_us = snapshot.total_duration_ns / 1000
-        if span_total_duration_us <= service_threshold_us:
+        if snapshot.total_duration_ns <= service_threshold_us * 1000:
             return
 
+        # RFC 0067 types every *_duration_us field as an unsigned integer.
+        span_total_duration_us = snapshot.total_duration_ns // 1000
         threshold_log_record = self._build_threshold_log_record(snapshot, span_total_duration_us)
-        self._reporter.add_log_record(snapshot.service_type, threshold_log_record, int(span_total_duration_us))
+        self._reporter.add_log_record(snapshot.service_type, threshold_log_record, span_total_duration_us)
 
     def request_span(
         self,
@@ -565,36 +555,35 @@ class ThresholdLoggingTracer(RequestTracer):
 
     def _build_threshold_log_record(self,
                                     snapshot: ThresholdLoggingSpanSnapshot,
-                                    span_total_duration: float,
+                                    span_total_duration: int,
                                     ) -> ThresholdLogRecord:
-        threshold_log_record: dict[str, str | int | float] = {
+        threshold_log_record: dict[str, str | int] = {
             ThresholdLoggingAttributeName.OperationName.value: snapshot.name,
             ThresholdLoggingAttributeName.TotalDuration.value: span_total_duration
         }
 
         if snapshot.encode_duration_ns is not None:
-            # convert to micros
             threshold_log_record[
                 ThresholdLoggingAttributeName.EncodeDuration.value
-            ] = snapshot.encode_duration_ns / 1000
+            ] = snapshot.encode_duration_ns // 1000
 
         if snapshot.dispatch_duration_ns is not None:
             threshold_log_record[
                 ThresholdLoggingAttributeName.LastDispatchDuration.value
-            ] = snapshot.dispatch_duration_ns / 1000
+            ] = snapshot.dispatch_duration_ns // 1000
 
         threshold_log_record[
             ThresholdLoggingAttributeName.TotalDispatchDuration.value
-        ] = snapshot.total_dispatch_duration_ns / 1000
+        ] = snapshot.total_dispatch_duration_ns // 1000
 
         if snapshot.server_duration_ns is not None:
             threshold_log_record[
                 ThresholdLoggingAttributeName.LastServerDuration.value
-            ] = snapshot.server_duration_ns / 1000
+            ] = snapshot.server_duration_ns // 1000
 
         threshold_log_record[
             ThresholdLoggingAttributeName.TotalServerDuration.value
-        ] = snapshot.total_server_duration_ns / 1000
+        ] = snapshot.total_server_duration_ns // 1000
 
         if snapshot.local_id is not None:
             threshold_log_record[
@@ -605,11 +594,6 @@ class ThresholdLoggingTracer(RequestTracer):
             threshold_log_record[
                 ThresholdLoggingAttributeName.OperationId.value
             ] = snapshot.operation_id
-
-        if snapshot.local_socket is not None:
-            threshold_log_record[
-                ThresholdLoggingAttributeName.LastLocalSocket.value
-            ] = snapshot.local_socket
 
         if snapshot.remote_socket is not None:
             threshold_log_record[
