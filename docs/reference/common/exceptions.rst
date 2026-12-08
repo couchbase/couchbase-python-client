@@ -336,6 +336,7 @@ Query, analytics and search
 .. autosummary::
 
    AlreadyQueriedException
+   ConversationalChatCurrentlyUnavailableException
    DesignDocumentNotFoundException
    InvalidIndexException
    KeyspaceNotFoundException
@@ -344,6 +345,9 @@ Query, analytics and search
    WatchQueryIndexTimeoutException
 
 .. autoexception:: AlreadyQueriedException
+   :members:
+
+.. autoexception:: ConversationalChatCurrentlyUnavailableException
    :members:
 
 .. autoexception:: DesignDocumentNotFoundException

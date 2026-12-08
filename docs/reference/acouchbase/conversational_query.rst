@@ -13,10 +13,14 @@ Conversational Query
 .. autoclass:: ConversationalQuery
    :members:
 
+.. autoclass:: ConversationalQueryChat
+   :members:
+
 This module also publishes these, described where they are first documented:
 
 * :py:obj:`couchbase.conversational_query.ConversationalKeyspace`
 * :py:obj:`couchbase.conversational_query.ConversationalMetaData`
 * :py:obj:`couchbase.conversational_query.ConversationalModelCredential`
 * :py:obj:`couchbase.conversational_query.ConversationalOutput`
+* :py:obj:`couchbase.conversational_query.ConversationalQueryChatHandle`
 * :py:obj:`couchbase.conversational_query.ConversationalTokenUsage`

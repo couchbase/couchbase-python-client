@@ -122,8 +122,14 @@ common:
           - ViewOptions
       - title: Conversational Query
         names:
+          - ConversationalAskOptions
+          - ConversationalAttachChatOptions
+          - ConversationalBeginChatOptions
+          - ConversationalEndOptions
           - ConversationalModelOptions
+          - ConversationalPauseOptions
           - ConversationalQueryOptions
+          - ConversationalResumeOptions
       - title: Transactions
         names:
           - TransactionConfig
@@ -329,6 +335,7 @@ common:
       - title: 'Query, analytics and search'
         names:
           - AlreadyQueriedException
+          - ConversationalChatCurrentlyUnavailableException
           - DesignDocumentNotFoundException
           - InvalidIndexException
           - KeyspaceNotFoundException

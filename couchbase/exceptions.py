@@ -36,6 +36,7 @@ __all__ = [
     'CasMismatchException',
     'CollectionAlreadyExistsException',
     'CollectionNotFoundException',
+    'ConversationalChatCurrentlyUnavailableException',
     'CouchbaseErrorCategory',
     'CouchbaseException',
     'CryptoException',
@@ -161,6 +162,7 @@ from couchbase.common.exceptions import CasMismatchException  # noqa: F401
 from couchbase.common.exceptions import CASMismatchException  # noqa: F401
 from couchbase.common.exceptions import CollectionAlreadyExistsException  # noqa: F401
 from couchbase.common.exceptions import CollectionNotFoundException  # noqa: F401
+from couchbase.common.exceptions import ConversationalChatCurrentlyUnavailableException  # noqa: F401
 from couchbase.common.exceptions import CouchbaseErrorCategory  # noqa: F401
 from couchbase.common.exceptions import CouchbaseException  # noqa: F401
 from couchbase.common.exceptions import CryptoException  # noqa: F401

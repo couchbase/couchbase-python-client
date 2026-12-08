@@ -34,8 +34,14 @@ __all__ = [
     'ConfigProfile',
     'ConfigProfiles',
     'ConstrainedInt',
+    'ConversationalAskOptions',
+    'ConversationalAttachChatOptions',
+    'ConversationalBeginChatOptions',
+    'ConversationalEndOptions',
     'ConversationalModelOptions',
+    'ConversationalPauseOptions',
     'ConversationalQueryOptions',
+    'ConversationalResumeOptions',
     'DecrementMultiOptions',
     'DecrementOptions',
     'DeltaValue',
@@ -126,8 +132,14 @@ from couchbase.common.options import ClusterOrphanReportingOptions  # noqa: F401
 from couchbase.common.options import ClusterTimeoutOptions  # noqa: F401
 from couchbase.common.options import ClusterTracingOptions  # noqa: F401
 from couchbase.common.options import ConstrainedInt  # noqa: F401
+from couchbase.common.options import ConversationalAskOptions  # noqa: F401
+from couchbase.common.options import ConversationalAttachChatOptions  # noqa: F401
+from couchbase.common.options import ConversationalBeginChatOptions  # noqa: F401
+from couchbase.common.options import ConversationalEndOptions  # noqa: F401
 from couchbase.common.options import ConversationalModelOptions  # noqa: F401
+from couchbase.common.options import ConversationalPauseOptions  # noqa: F401
 from couchbase.common.options import ConversationalQueryOptions  # noqa: F401
+from couchbase.common.options import ConversationalResumeOptions  # noqa: F401
 from couchbase.common.options import DecrementMultiOptions  # noqa: F401
 from couchbase.common.options import DecrementOptions  # noqa: F401
 from couchbase.common.options import DeltaValue  # noqa: F401

@@ -33,6 +33,7 @@ from couchbase.conversational_query import (ConversationalKeyspace,
                                             ConversationalOutput)
 from couchbase.exceptions import (AmbiguousTimeoutException,
                                   AuthenticationException,
+                                  ConversationalChatCurrentlyUnavailableException,
                                   CouchbaseException,
                                   FeatureUnavailableException,
                                   InternalSDKException,
@@ -306,6 +307,7 @@ class ConversationalQueryUnitTests:
         (19222, 15, 'Index not found', FeatureUnavailableException),
         (19226, 3, 'Index not found', InvalidArgumentException),
         (19228, 3, 'Unsupported model provider: Index not found', InvalidArgumentException),
+        (19236, 205, 'Index not found', ConversationalChatCurrentlyUnavailableException),
         (19240, 21, 'Index not found', RateLimitedException),
         (19241, 6, 'Index not found', AuthenticationException),
         (19243, 21, 'Index not found', RateLimitedException),
@@ -319,8 +321,8 @@ class ConversationalQueryUnitTests:
         (12003, 202, 'Keyspace not found in CB datastore', KeyspaceNotFoundException),
         (12021, 202, 'Scope not found in CB datastore', ScopeNotFoundException),
         (4000, 201, 'No index available on keyspace', QueryIndexNotFoundException),
-    ], ids=['19220', '19221', '19222', '19226', '19228', '19240', '19241', '19243-nested-19240', '19246', '19257',
-            '19243', '19255', '1080-chat', '1080-one-shot', '12016', '12003', '12021', '4000'])
+    ], ids=['19220', '19221', '19222', '19226', '19228', '19236', '19240', '19241', '19243-nested-19240', '19246',
+            '19257', '19243', '19255', '1080-chat', '1080-one-shot', '12016', '12003', '12021', '4000'])
     def test_the_cores_mapping_of_a_conversational_query_error_is_kept(self,
                                                                        code: int,
                                                                        err: int,

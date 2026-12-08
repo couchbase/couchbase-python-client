@@ -78,6 +78,8 @@ modules:
       - ConversationalModelCredential
       - ConversationalOutput
       - ConversationalQuery
+      - ConversationalQueryChat
+      - ConversationalQueryChatHandle
       - ConversationalTokenUsage
     compat: {}
   acouchbase.datastructures:
@@ -159,6 +161,7 @@ modules:
       - CasMismatchException
       - CollectionAlreadyExistsException
       - CollectionNotFoundException
+      - ConversationalChatCurrentlyUnavailableException
       - CouchbaseErrorCategory
       - CouchbaseException
       - CryptoException
@@ -514,8 +517,14 @@ modules:
       - ConfigProfile
       - ConfigProfiles
       - ConstrainedInt
+      - ConversationalAskOptions
+      - ConversationalAttachChatOptions
+      - ConversationalBeginChatOptions
+      - ConversationalEndOptions
       - ConversationalModelOptions
+      - ConversationalPauseOptions
       - ConversationalQueryOptions
+      - ConversationalResumeOptions
       - DecrementMultiOptions
       - DecrementOptions
       - DeltaValue
@@ -945,6 +954,7 @@ modules:
       - ConversationalMetaData
       - ConversationalModelCredential
       - ConversationalOutput
+      - ConversationalQueryChatHandle
       - ConversationalTokenUsage
     compat: {}
   couchbase.common.diagnostics:
@@ -1018,6 +1028,7 @@ modules:
       - CasMismatchException
       - CollectionAlreadyExistsException
       - CollectionNotFoundException
+      - ConversationalChatCurrentlyUnavailableException
       - CouchbaseErrorCategory
       - CouchbaseException
       - CryptoException
@@ -1444,10 +1455,22 @@ modules:
       - ClusterTracingOptions
       - ClusterTracingOptionsKwargs
       - ConstrainedInt
+      - ConversationalAskOptions
+      - ConversationalAskOptionsKwargs
+      - ConversationalAttachChatOptions
+      - ConversationalAttachChatOptionsKwargs
+      - ConversationalBeginChatOptions
+      - ConversationalBeginChatOptionsKwargs
+      - ConversationalEndOptions
+      - ConversationalEndOptionsKwargs
       - ConversationalModelOptions
       - ConversationalModelOptionsKwargs
+      - ConversationalPauseOptions
+      - ConversationalPauseOptionsKwargs
       - ConversationalQueryOptions
       - ConversationalQueryOptionsKwargs
+      - ConversationalResumeOptions
+      - ConversationalResumeOptionsKwargs
       - DecrementMultiOptions
       - DecrementMultiOptionsKwargs
       - DecrementOptions
@@ -1779,6 +1802,8 @@ modules:
       - ConversationalModelCredential
       - ConversationalOutput
       - ConversationalQuery
+      - ConversationalQueryChat
+      - ConversationalQueryChatHandle
       - ConversationalResult
       - ConversationalTokenUsage
     compat: {}
@@ -1865,6 +1890,7 @@ modules:
       - CasMismatchException
       - CollectionAlreadyExistsException
       - CollectionNotFoundException
+      - ConversationalChatCurrentlyUnavailableException
       - CouchbaseErrorCategory
       - CouchbaseException
       - CryptoException
@@ -2234,8 +2260,14 @@ modules:
       - ConfigProfile
       - ConfigProfiles
       - ConstrainedInt
+      - ConversationalAskOptions
+      - ConversationalAttachChatOptions
+      - ConversationalBeginChatOptions
+      - ConversationalEndOptions
       - ConversationalModelOptions
+      - ConversationalPauseOptions
       - ConversationalQueryOptions
+      - ConversationalResumeOptions
       - DecrementMultiOptions
       - DecrementOptions
       - DeltaValue
@@ -2697,6 +2729,7 @@ modules:
       - CasMismatchException
       - CollectionAlreadyExistsException
       - CollectionNotFoundException
+      - ConversationalChatCurrentlyUnavailableException
       - CouchbaseErrorCategory
       - CouchbaseException
       - CryptoException
@@ -3016,8 +3049,14 @@ modules:
       - ConfigProfile
       - ConfigProfiles
       - ConstrainedInt
+      - ConversationalAskOptions
+      - ConversationalAttachChatOptions
+      - ConversationalBeginChatOptions
+      - ConversationalEndOptions
       - ConversationalModelOptions
+      - ConversationalPauseOptions
       - ConversationalQueryOptions
+      - ConversationalResumeOptions
       - DecrementMultiOptions
       - DecrementOptions
       - DeltaValue

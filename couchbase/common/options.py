@@ -35,10 +35,22 @@ __all__ = [
     'ClusterTracingOptions',
     'ClusterTracingOptionsKwargs',
     'ConstrainedInt',
+    'ConversationalAskOptions',
+    'ConversationalAskOptionsKwargs',
+    'ConversationalAttachChatOptions',
+    'ConversationalAttachChatOptionsKwargs',
+    'ConversationalBeginChatOptions',
+    'ConversationalBeginChatOptionsKwargs',
+    'ConversationalEndOptions',
+    'ConversationalEndOptionsKwargs',
     'ConversationalModelOptions',
     'ConversationalModelOptionsKwargs',
+    'ConversationalPauseOptions',
+    'ConversationalPauseOptionsKwargs',
     'ConversationalQueryOptions',
     'ConversationalQueryOptionsKwargs',
+    'ConversationalResumeOptions',
+    'ConversationalResumeOptionsKwargs',
     'DecrementMultiOptions',
     'DecrementMultiOptionsKwargs',
     'DecrementOptions',
@@ -2398,6 +2410,195 @@ class ConversationalQueryOptions(dict):
         super().__init__(**provided)
 
     __repr__ = _repr_with_model
+
+
+class ConversationalBeginChatOptionsKwargs(TypedDict, total=False):
+    """The keyword arguments of :class:`~couchbase.options.ConversationalBeginChatOptions`."""
+
+    model: ConversationalModelOptions | None
+    credential: ConversationalModelCredential | None
+    inactivity_timeout: timedelta | None
+    use_knowledge: bool | None
+    timeout: timedelta | None
+    parent_span: RequestSpan | None
+
+
+class ConversationalBeginChatOptions(dict):
+    """Available options for beginning a Conversational Query chat.
+
+    Args:
+        model (:class:`~couchbase.options.ConversationalModelOptions`, optional): The model the chat uses.  It is
+            kept by the chat and sent with each ask, not with the begin.
+        credential (:class:`~couchbase.conversational_query.ConversationalModelCredential`, optional): How Query
+            authenticates to the model's provider.  Kept by the chat like ``model``.
+        inactivity_timeout (timedelta, optional): How long Query keeps the chat while it is not used, sent in whole
+            seconds, rounded up.  Query's default and minimum are currently one hour.  The SDK does not check the
+            minimum: Query refuses a shorter timeout with error 19246, raised as
+            :class:`~couchbase.exceptions.InvalidArgumentException`.
+        use_knowledge (bool, optional): Whether the chat may use the Knowledge entries configured in Query.  Defaults
+            to False.
+        timeout (timedelta, optional): The timeout for this operation. Defaults to the cluster's ``query_timeout``, from
+            :class:`~couchbase.options.ClusterTimeoutOptions`.
+        parent_span (:class:`~couchbase.observability.tracing.RequestSpan`, optional): The parent span for this
+            operation.
+    """
+
+    def __init__(self, **kwargs: Unpack[ConversationalBeginChatOptionsKwargs]) -> None:
+        provided = {k: v for k, v in kwargs.items() if v is not None}
+        super().__init__(**provided)
+
+    __repr__ = _repr_with_model
+
+
+class ConversationalAttachChatOptionsKwargs(TypedDict, total=False):
+    """The keyword arguments of :class:`~couchbase.options.ConversationalAttachChatOptions`."""
+
+    model: ConversationalModelOptions | None
+    credential: ConversationalModelCredential | None
+
+
+class ConversationalAttachChatOptions(dict):
+    """Available options for attaching to a Conversational Query chat from its handle.
+
+    Args:
+        model (:class:`~couchbase.options.ConversationalModelOptions`, optional): The model the attached chat
+            uses.  Nothing is taken from the chat the handle came from.  With a Capella credential, if neither
+            ``provider`` nor ``name`` is given, Query can reuse the provider and model the chat used before, for an
+            ask or a summarizing pause.
+        credential (:class:`~couchbase.conversational_query.ConversationalModelCredential`, optional): How Query
+            authenticates to the model's provider.
+    """
+
+    def __init__(self, **kwargs: Unpack[ConversationalAttachChatOptionsKwargs]) -> None:
+        provided = {k: v for k, v in kwargs.items() if v is not None}
+        super().__init__(**provided)
+
+    __repr__ = _repr_with_model
+
+
+class ConversationalAskOptionsKwargs(TypedDict, total=False):
+    """The keyword arguments of :class:`~couchbase.options.ConversationalAskOptions`."""
+
+    hint: str | None
+    execute: bool | None
+    output: ConversationalOutput | None
+    scan_consistency: QueryScanConsistency | None
+    consistent_with: MutationState | None
+    scan_wait: timedelta | None
+    use_replica: bool | None
+    client_context_id: str | None
+    metrics: bool | None
+    profile: QueryProfile | None
+    timeout: timedelta | None
+    parent_span: RequestSpan | None
+    raw: dict[str, JSONType] | None
+
+
+class ConversationalAskOptions(dict):
+    """Available options for asking in a Conversational Query chat.
+
+    Args:
+        hint (str, optional): Guidance for the model, sent with the prompt.
+        execute (bool, optional): Whether Query may run the statement it generates.  Query's default is True, and
+            True does not promise the statement runs: enable ``metrics`` and read
+            :meth:`~couchbase.conversational_query.ConversationalMetaData.generated_statement_executed`.
+        output (:class:`~couchbase.conversational_query.ConversationalOutput`, optional): What kind of
+            statement to generate.  Defaults to SQL++.
+        scan_consistency (:class:`~couchbase.n1ql.QueryScanConsistency`, optional): Specifies the consistency
+            requirements when executing the query. Defaults to `NotBounded`.
+        consistent_with (:class:`~couchbase.mutation_state.MutationState`, optional): Specifies a
+            :class:`~couchbase.mutation_state.MutationState` which the operation should be consistent with.
+        scan_wait (timedelta, optional): This is an advanced option, see the query service reference for more
+            information on the proper use and tuning of this option.
+        use_replica (bool, optional): Specifies that the query engine should use replica nodes for KV fetches if the
+            active node is down.
+        client_context_id (str, optional): The returned client context id for this query. Defaults to a generated UUID.
+        metrics (bool, optional): Specifies whether metrics should be captured as part of the execution of the query.
+            Defaults to False.
+        profile (:class:`~couchbase.n1ql.QueryProfile`, optional): Specifies the level of profiling that should be used
+            for the query. Defaults to `Off`.
+        timeout (timedelta, optional): The timeout for this operation. Defaults to the cluster's ``query_timeout``, from
+            :class:`~couchbase.options.ClusterTimeoutOptions`.
+        parent_span (:class:`~couchbase.observability.tracing.RequestSpan`, optional): The parent span for this
+            operation.
+        raw (dict[str, JSONType], optional): Specifies any additional parameters which should be passed to the query
+            engine when executing the query.
+    """
+
+    def __init__(self, **kwargs: Unpack[ConversationalAskOptionsKwargs]) -> None:
+        provided = {k: v for k, v in kwargs.items() if v is not None}
+        super().__init__(**provided)
+
+    __repr__ = _repr_with_model
+
+
+class ConversationalPauseOptionsKwargs(TypedDict, total=False):
+    """The keyword arguments of :class:`~couchbase.options.ConversationalPauseOptions`."""
+
+    summarize: bool | None
+    timeout: timedelta | None
+    parent_span: RequestSpan | None
+
+
+class ConversationalPauseOptions(dict):
+    """Available options for pausing a Conversational Query chat.
+
+    Args:
+        summarize (bool, optional): Whether Query may have the model summarize the chat before saving it.  Query's
+            default is True.  When False, the chat's model and credential are not sent.
+        timeout (timedelta, optional): The timeout for this operation. Defaults to the cluster's ``query_timeout``, from
+            :class:`~couchbase.options.ClusterTimeoutOptions`.
+        parent_span (:class:`~couchbase.observability.tracing.RequestSpan`, optional): The parent span for this
+            operation.
+    """
+
+    def __init__(self, **kwargs: Unpack[ConversationalPauseOptionsKwargs]) -> None:
+        provided = {k: v for k, v in kwargs.items() if v is not None}
+        super().__init__(**provided)
+
+
+class ConversationalResumeOptionsKwargs(TypedDict, total=False):
+    """The keyword arguments of :class:`~couchbase.options.ConversationalResumeOptions`."""
+
+    timeout: timedelta | None
+    parent_span: RequestSpan | None
+
+
+class ConversationalResumeOptions(dict):
+    """Available options for resuming a Conversational Query chat.
+
+    Args:
+        timeout (timedelta, optional): The timeout for this operation. Defaults to the cluster's ``query_timeout``, from
+            :class:`~couchbase.options.ClusterTimeoutOptions`.
+        parent_span (:class:`~couchbase.observability.tracing.RequestSpan`, optional): The parent span for this
+            operation.
+    """
+
+    def __init__(self, **kwargs: Unpack[ConversationalResumeOptionsKwargs]) -> None:
+        provided = {k: v for k, v in kwargs.items() if v is not None}
+        super().__init__(**provided)
+
+
+class ConversationalEndOptionsKwargs(TypedDict, total=False):
+    """The keyword arguments of :class:`~couchbase.options.ConversationalEndOptions`."""
+
+    timeout: timedelta | None
+    parent_span: RequestSpan | None
+
+
+class ConversationalEndOptions(dict):
+    """Available options for ending a Conversational Query chat.
+
+    Args:
+        timeout (timedelta, optional): The timeout for this operation. Defaults to the cluster's ``query_timeout``, from
+            :class:`~couchbase.options.ClusterTimeoutOptions`.
+        parent_span (:class:`~couchbase.observability.tracing.RequestSpan`, optional): The parent span for this
+            operation.
+    """
+
+    def __init__(self, **kwargs: Unpack[ConversationalEndOptionsKwargs]) -> None:
+        provided = {k: v for k, v in kwargs.items() if v is not None}
+        super().__init__(**provided)
 
 
 # ==========================================================================================

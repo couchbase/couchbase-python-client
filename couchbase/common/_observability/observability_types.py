@@ -229,6 +229,7 @@ class ExceptionName(Enum):
     BucketNotFoundException = 'BucketNotFound'
     CASMismatchException = 'CasMismatch'
     CasMismatchException = 'CasMismatch'
+    ConversationalChatCurrentlyUnavailableException = 'ConversationalChatCurrentlyUnavailable'
     CollectionAlreadyExistsException = 'CollectionExists'
     CollectionNotFoundException = 'CollectionNotFound'
     CryptoException = 'Crypto'

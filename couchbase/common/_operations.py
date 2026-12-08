@@ -179,6 +179,31 @@ class Op(Enum):
     AnalyticsQuery = ('analytics_query', 'analytics_query', OpKind.Streaming, ServiceType.Analytics, False)
     Query = ('query', 'query', OpKind.Streaming, ServiceType.Query, False)
     ConversationalQuery = ('conversational_query', 'conversational_query', OpKind.Streaming, ServiceType.Query, False)
+    ConversationalQueryBeginChat = ('conversational_query_begin_chat',
+                                    'conversational_query_begin_chat',
+                                    OpKind.Streaming,
+                                    ServiceType.Query,
+                                    False)
+    ConversationalQueryAsk = ('conversational_query_ask',
+                              'conversational_query_ask',
+                              OpKind.Streaming,
+                              ServiceType.Query,
+                              False)
+    ConversationalQueryPause = ('conversational_query_pause',
+                                'conversational_query_pause',
+                                OpKind.Streaming,
+                                ServiceType.Query,
+                                False)
+    ConversationalQueryResume = ('conversational_query_resume',
+                                 'conversational_query_resume',
+                                 OpKind.Streaming,
+                                 ServiceType.Query,
+                                 False)
+    ConversationalQueryEnd = ('conversational_query_end',
+                              'conversational_query_end',
+                              OpKind.Streaming,
+                              ServiceType.Query,
+                              False)
     SearchQuery = ('search_query', 'search_query', OpKind.Streaming, ServiceType.Search, True)
     ViewQuery = ('view_query', 'view_query', OpKind.Streaming, ServiceType.Views, True)
     AnalyticsDatasetCreate = ('analytics_dataset_create',

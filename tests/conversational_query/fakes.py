@@ -180,7 +180,7 @@ def _raw(values: dict[str, bytes]) -> dict[str, Any]:
     return {key: json.loads(value) for key, value in values.items()}
 
 
-def async_cq(connection: Connection) -> AsyncConversationalQuery:
-    cluster = _cluster(connection)
+def async_cq(connection: Connection, tracer: TestTracerType | None = None) -> AsyncConversationalQuery:
+    cluster = _cluster(connection, tracer)
     cluster.loop = asyncio.get_running_loop()
     return AsyncConversationalQuery(AsyncConversationalQueryImpl(cast(AsyncClusterImpl, cluster)))

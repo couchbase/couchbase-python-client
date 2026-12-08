@@ -347,6 +347,7 @@ not_generated:
   # through a callback.  acouchbase carries a hand-written counterpart to each, not a sidecar, there
   # being no generated file for a sidecar to merge into.
   api_specific_fake:
+    - couchbase/tests/conversational_query_chat_t.py
     - couchbase/tests/conversational_query_t.py
     - couchbase/tests/streaming_iterators_t.py
     - couchbase/tests/transactions_run_t.py

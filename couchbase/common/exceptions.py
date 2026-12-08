@@ -32,6 +32,7 @@ __all__ = [
     'CasMismatchException',
     'CollectionAlreadyExistsException',
     'CollectionNotFoundException',
+    'ConversationalChatCurrentlyUnavailableException',
     'CouchbaseErrorCategory',
     'CouchbaseException',
     'CryptoException',
@@ -947,6 +948,16 @@ class AlreadyQueriedException(CouchbaseException):
 
 class KeyspaceNotFoundException(CouchbaseException):
     """Raised when the bucket or collection a query names does not exist."""
+
+
+class ConversationalChatCurrentlyUnavailableException(CouchbaseException):
+    """Raised when a Conversational Query chat operation cannot reach the chat's live state.
+
+    That is when no Query node is retained for the chat, the retained node is no longer in the cluster, or the
+    node has no live chat with the chat's id.  It does not mean the chat has ended or expired, and the chat's
+    routing information is kept: :meth:`~couchbase.conversational_query.ConversationalQueryChat.resume` may make the
+    chat live again.  The error context names the chat id, the operation and, where one is retained, the node.
+    """
 
 
 # Search Exceptions

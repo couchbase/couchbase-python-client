@@ -297,13 +297,37 @@ Conversational Query
 
 .. autosummary::
 
+   ConversationalAskOptions
+   ConversationalAttachChatOptions
+   ConversationalBeginChatOptions
+   ConversationalEndOptions
    ConversationalModelOptions
+   ConversationalPauseOptions
    ConversationalQueryOptions
+   ConversationalResumeOptions
+
+.. autoclass:: ConversationalAskOptions
+   :members:
+
+.. autoclass:: ConversationalAttachChatOptions
+   :members:
+
+.. autoclass:: ConversationalBeginChatOptions
+   :members:
+
+.. autoclass:: ConversationalEndOptions
+   :members:
 
 .. autoclass:: ConversationalModelOptions
    :members:
 
+.. autoclass:: ConversationalPauseOptions
+   :members:
+
 .. autoclass:: ConversationalQueryOptions
+   :members:
+
+.. autoclass:: ConversationalResumeOptions
    :members:
 
 Transactions

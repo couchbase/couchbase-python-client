@@ -21,9 +21,11 @@ __all__ = [
     'ConversationalMetaData',
     'ConversationalModelCredential',
     'ConversationalOutput',
+    'ConversationalQueryChatHandle',
     'ConversationalTokenUsage',
 ]
 
+import json
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from enum import Enum
@@ -295,3 +297,62 @@ class AsyncConversationalResult(_ConversationalQueryResult):
 
     def __aiter__(self) -> AsyncRowIterator[Any, ConversationalMetaData]:
         return self._rows.__aiter__()
+
+
+class ConversationalQueryChatHandle:
+    """What a Conversational Query chat needs to be continued elsewhere: its id and the Query node that holds it.
+
+    Get one from :meth:`~couchbase.conversational_query.ConversationalQueryChat.handle`, save it with :meth:`to_json`,
+    and continue the chat with :meth:`from_json` and
+    :meth:`~couchbase.conversational_query.ConversationalQuery.attach_chat`. It is a snapshot, so save it again after a
+    begin, pause or resume.  It holds no model or credential, so pass whatever the chat needs to ``attach_chat``, or a
+    later ask or summarizing pause may fail.
+
+    Args:
+        chat_id (str): The chat's id.
+        owner (str, optional): The node uuid of the Query node the chat is routed to, if one is known.
+
+    Raises:
+        :class:`~couchbase.exceptions.InvalidArgumentException`: If ``chat_id`` is not a non-empty string, or
+            ``owner`` is neither a string nor None.
+    """
+
+    def __init__(self, chat_id: str, owner: str | None = None) -> None:
+        if not isinstance(chat_id, str) or not chat_id or not isinstance(owner, (str, type(None))):
+            raise InvalidArgumentException('A chat handle needs a non-empty string chat id and an owner that is a '
+                                           'string or None.')
+        self._chat_id = chat_id
+        self._owner = owner
+
+    def to_json(self) -> str:
+        """Serialize the handle.
+
+        Returns:
+            str: The handle as a JSON object with ``chatId`` and ``owner``.
+        """
+        return json.dumps({'chatId': self._chat_id, 'owner': self._owner})
+
+    @staticmethod
+    def from_json(value: str) -> ConversationalQueryChatHandle:
+        """Read a handle that :meth:`to_json` wrote.  Fields it does not know are ignored.
+
+        Args:
+            value (str): The JSON.
+
+        Returns:
+            :class:`.ConversationalQueryChatHandle`: The handle.
+
+        Raises:
+            :class:`~couchbase.exceptions.InvalidArgumentException`: If the JSON is malformed, or lacks ``chatId`` or
+                ``owner``, or either has the wrong type, or ``chatId`` is empty.
+        """
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError, RecursionError):
+            raise InvalidArgumentException('A chat handle must be a JSON object.') from None
+        if not isinstance(parsed, dict) or 'chatId' not in parsed or 'owner' not in parsed:
+            raise InvalidArgumentException('A chat handle needs a chatId and an owner.')
+        return ConversationalQueryChatHandle(parsed['chatId'], parsed['owner'])
+
+    def __repr__(self) -> str:
+        return fields_repr(self, chat_id=self._chat_id, owner=self._owner)

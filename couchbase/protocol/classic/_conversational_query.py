@@ -15,9 +15,11 @@
 
 """Classic's Conversational Query (SDK-RFC 86): what each operation hands the core, and what it raises.
 
-The core encodes each operation as a Query request and maps Query's Conversational Query errors.  What is left here
-is what the core leaves to its caller: the checks RFC 86 wants before anything is sent, and the decoding of rows
-and metadata.  A one-shot query streams its rows through the row-stream bridge that Query uses.
+The core encodes each operation as a Query request, routes a chat's requests to the node that holds it, and maps
+Query's Conversational Query errors.  What is left here is what the core leaves to its caller: the checks RFC 86
+wants before anything is sent, the model and credential a chat keeps, and the decoding of rows and metadata.  A
+one-shot query and an ask stream their rows through the row-stream bridge that Query uses; a lifecycle operation
+has no rows and completes once, as a management operation does.
 
 The blocking impls are here, and acouchbase's are in its classic package.  Both build on the bases here and
 differ only in how they send.
@@ -28,6 +30,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import math
 from collections.abc import (Callable,
                              Iterable,
                              Mapping)
@@ -47,10 +50,12 @@ from couchbase.common._operations import Op
 from couchbase.common._option_diagnostics import OptionsBlock, check_options
 from couchbase.common._option_spec import _PROMPT_QUERY_KEYS, RAW
 from couchbase.common._streaming import RowIterator
+from couchbase.common._transforms import to_milliseconds
 from couchbase.common.conversational_query import (ConversationalKeyspace,
                                                    ConversationalMetaData,
                                                    ConversationalModelCredential,
                                                    ConversationalOutput,
+                                                   ConversationalQueryChatHandle,
                                                    ConversationalTokenUsage,
                                                    _ConversationalQueryRecord)
 from couchbase.common.exceptions import InternalSDKException, InvalidArgumentException
@@ -70,13 +75,24 @@ if TYPE_CHECKING:
     from acouchbase.protocol.classic._cluster_impl import AsyncClusterImpl
     from couchbase.common._observability.handler import OpAttributeOptions
     from couchbase.common._observability.observability_types import TracerProtocol
-    from couchbase.common.options import ConversationalQueryOptions
+    from couchbase.common.options import (ConversationalAskOptions,
+                                          ConversationalAttachChatOptions,
+                                          ConversationalBeginChatOptions,
+                                          ConversationalEndOptions,
+                                          ConversationalPauseOptions,
+                                          ConversationalQueryOptions,
+                                          ConversationalResumeOptions)
     from couchbase.protocol.classic._cluster_impl import ClusterImpl
-    from couchbase.protocol.classic._pycbc_core import pycbc_connection, pycbc_query_stream
+    from couchbase.protocol.classic._pycbc_core import (pycbc_connection,
+                                                        pycbc_exception,
+                                                        pycbc_query_stream)
     from couchbase.protocol.classic._pycbc_core.binding_cpp_types import (CppApiKeyCredential,
                                                                           CppCapellaCredential,
+                                                                          CppChatHandle,
                                                                           CppCredentialStoreCredential,
                                                                           CppKeyspace,
+                                                                          CppLifecycleControls,
+                                                                          CppLifecycleResult,
                                                                           CppModelInputs,
                                                                           CppModelOptions,
                                                                           CppOneShotRequest,
@@ -85,8 +101,18 @@ if TYPE_CHECKING:
                                                                           CppTokenUsage)
     from couchbase.serializer import Serializer
 
+    class _LifecycleResult(CppLifecycleResult, total=False):
+        # Added by the binding when the operation failed.
+        error: pycbc_exception
+
 
 class ConversationalQueryBlock(OptionsBlock, protocol=CouchbaseProtocol.CLASSIC):
+    AttachChat = 'ConversationalAttachChatOptions'
+    BeginChat = 'ConversationalBeginChatOptions'
+    ChatAsk = 'ConversationalAskOptions'
+    ChatEnd = 'ConversationalEndOptions'
+    ChatPause = 'ConversationalPauseOptions'
+    ChatResume = 'ConversationalResumeOptions'
     Model = 'ConversationalModelOptions'
     Query = 'ConversationalQueryOptions'
 
@@ -99,8 +125,9 @@ _MODEL_KEYS: tuple[_ModelKey, ...] = ('provider', 'name', 'endpoint', 'output_to
 # handling.
 _TYPES: dict[str, type] = {
     'model': Mapping, 'credential': ConversationalModelCredential, 'hint': str, 'execute': bool,
-    'output': ConversationalOutput, 'use_knowledge': bool, 'timeout': timedelta, 'raw': Mapping, 'provider': str,
-    'name': str, 'endpoint': str, 'output_token_limit': int, 'moderation': bool,
+    'output': ConversationalOutput, 'use_knowledge': bool, 'inactivity_timeout': timedelta, 'summarize': bool,
+    'timeout': timedelta, 'raw': Mapping, 'provider': str, 'name': str, 'endpoint': str, 'output_token_limit': int,
+    'moderation': bool,
 }
 
 
@@ -129,7 +156,8 @@ def model_params(model: Mapping[str, Any] | None,
                  credential: ConversationalModelCredential | None,
                  mode: OptionValidationMode | None) -> dict[str, CppModelInputs]:
     """The binding's ``model`` argument, holding the model options and the credential, checked as RFC 86 requires
-    before a query is sent.  The core checks them too when it encodes the request.
+    before a query or BEGIN is sent and before an attached chat is returned.  The core checks them too, but only when
+    it encodes a request that carries them, and BEGIN and attach carry none.
     """
     model = model or {}
     check_options(ConversationalQueryBlock.Model, model, mode, protocol=CouchbaseProtocol.CLASSIC)
@@ -224,6 +252,18 @@ def _controls(opts: dict[str, Any]) -> dict[str, Any]:
     return params
 
 
+def _lifecycle_controls(opts: dict[str, Any]) -> dict[str, Any]:
+    """As ``_controls``, but with only the timeout, the one control a lifecycle operation takes."""
+    controls: CppLifecycleControls = {}
+    # As N1QLQuery.timeout: a zero timeout is left out.
+    if opts.get('timeout'):
+        controls['timeout'] = to_milliseconds(opts['timeout'])
+    params: dict[str, Any] = {'controls': controls}
+    if 'parent_span' in opts:
+        params['parent_span'] = opts['parent_span']
+    return params
+
+
 def _tokens(value: CppTokenUsage | None) -> ConversationalTokenUsage | None:
     if value is None:
         return None
@@ -277,7 +317,7 @@ class Request(NamedTuple):
 class _ConversationalStreamSpec(ClassicStreamSpec[Any, Any]):
     """One Conversational Query operation, whose final item also carries the fields Query metadata does not.
 
-    The core maps its errors, including RFC 86's (a timeout Query reports, 1080, is unambiguous for a one-shot query;
+    The core maps its errors, including RFC 86's (a timeout Query reports, 1080, is ambiguous for a chat operation;
     CXXCBC-1172).  The CQ exception tests depend on that, so rerun them when the core pin moves.
     """
 
@@ -334,6 +374,34 @@ class ConversationalQueryBase:
             params['use_knowledge'] = opts['use_knowledge']
         return Request(Op.ConversationalQuery, params)
 
+    def _begin_chat(self,
+                    keyspaces: Iterable[ConversationalKeyspace],
+                    options: ConversationalBeginChatOptions | None,
+                    kwargs: dict[str, Any]) -> tuple[Request, dict[str, Any]]:
+        """BEGIN, and the model parameters the chat keeps."""
+        opts = self._options(kwargs, options, ConversationalQueryBlock.BeginChat)
+        model = model_params(opts.get('model'), opts.get('credential'), self.mode)
+        params = {**_lifecycle_controls(opts), 'keyspaces': _keyspaces(keyspaces)}
+        if opts.get('use_knowledge') is not None:
+            params['use_knowledge'] = opts['use_knowledge']
+        inactivity = opts.get('inactivity_timeout')
+        if inactivity is not None:
+            # The core sends whole seconds, rounded up, but does not refuse a value that is not positive.
+            if inactivity <= timedelta(0):
+                raise InvalidArgumentException('inactivity_timeout must be positive.')
+            params['inactivity_timeout'] = math.ceil(inactivity / timedelta(milliseconds=1))
+        return Request(Op.ConversationalQueryBeginChat, params), model
+
+    def _attach_chat(self,
+                     handle: ConversationalQueryChatHandle,
+                     options: ConversationalAttachChatOptions | None,
+                     kwargs: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]]:
+        """The chat id, retained owner and model parameters of the chat ``handle`` continues."""
+        opts = self._options(kwargs, options, ConversationalQueryBlock.AttachChat)
+        if not isinstance(handle, ConversationalQueryChatHandle):
+            raise InvalidArgumentException('handle must be a ConversationalQueryChatHandle.')
+        return handle._chat_id, handle._owner, model_params(opts.get('model'), opts.get('credential'), self.mode)
+
     def _options(self,
                  kwargs: dict[str, Any],
                  options: dict[str, Any] | None,
@@ -351,6 +419,41 @@ class ConversationalQueryBase:
                                            '(e.g. use couchbase.observability.tracing.RequestSpan)')
         return opts
 
+    def _lifecycle_kwargs(self, request: Request, obs: ObservableRequestHandler) -> dict[str, Any]:
+        """A lifecycle operation's binding arguments, with its span started, as a management operation's."""
+        kwargs = dict(request.params)
+        obs.create_http_span(parent_span=kwargs.pop('parent_span', None))
+        kwargs['wrapper_span_name'] = obs.wrapper_span_name
+        return kwargs
+
+    @staticmethod
+    def _finish(op: Op,
+                ret: Any,
+                on_result: Callable[[Op, _LifecycleResult], None] | None) -> _LifecycleResult:
+        """The lifecycle result, after ``on_result`` has seen it; its error raised, if it has one."""
+        if isinstance(ret, PycbcCoreException):
+            # The binding could not build the result.
+            raise ErrorMapper.build_exception(ret)
+        raw: _LifecycleResult = ret.raw_result
+        if on_result is not None:
+            on_result(op, raw)
+        if 'error' in raw:
+            raise ErrorMapper.build_exception(raw['error'])
+        return raw
+
+    @staticmethod
+    def _end_span(obs: ObservableRequestHandler, ret: Any, exc: BaseException | None) -> None:
+        """End a lifecycle operation's span and meter once, with its error.  The span goes first, as in ``__exit__``:
+        the core span gives the cluster labels the meter reads.
+        """
+        core_span = getattr(ret, 'core_span', None)
+        if core_span is None:
+            # The binding raised or could not build the result.
+            obs.__exit__(type(exc) if exc is not None else None, exc, None)
+        else:
+            obs.process_core_span(core_span, exc_val=exc)
+            obs.process_meter_end(exc)
+
     def _spec(self, request: Request) -> _ConversationalStreamSpec:
         return _ConversationalStreamSpec(request, self._serializer)
 
@@ -358,6 +461,61 @@ class ConversationalQueryBase:
         self._adapter._ensure_not_closed()
         self._adapter._ensure_connected()
         return self._adapter.connection
+
+
+class ChatBase:
+    """One chat's client state: its id, the node the core routes its requests to, and the model inputs it was
+    given.  The owner is taken from each lifecycle result, errors included, because the core's next handle already
+    applies RFC 86's owner rules.  A reply the caller never sees (it gave up waiting) is not taken; RFC 86 accepts
+    that this leaves the owner stale.  A successful END closes the chat; a failed one leaves it open.
+    """
+
+    def __init__(self, cq: ConversationalQueryBase, chat_id: str, owner: str | None, model: dict[str, Any]) -> None:
+        self._cq = cq
+        self._chat_id = chat_id
+        self._owner = owner
+        self._model = model
+        self._closed = False
+
+    def handle(self) -> ConversationalQueryChatHandle:
+        self._ensure_open()
+        return ConversationalQueryChatHandle(self._chat_id, self._owner)
+
+    def _ask(self, prompt: str, options: ConversationalAskOptions | None, kwargs: dict[str, Any]) -> Request:
+        opts = self._cq._options(kwargs, options, ConversationalQueryBlock.ChatAsk)
+        self._ensure_open()
+        return Request(Op.ConversationalQueryAsk, {**_controls(opts), **self._model, **_prompt_options(opts),
+                                                   **self._chat(), 'prompt': _prompt(prompt)})
+
+    def _pause(self, options: ConversationalPauseOptions | None, kwargs: dict[str, Any]) -> Request:
+        opts = self._cq._options(kwargs, options, ConversationalQueryBlock.ChatPause)
+        self._ensure_open()
+        params = {**_lifecycle_controls(opts), **self._model, **self._chat()}
+        if opts.get('summarize') is not None:
+            params['summarize'] = opts['summarize']
+        return Request(Op.ConversationalQueryPause, params)
+
+    def _resume(self, options: ConversationalResumeOptions | None, kwargs: dict[str, Any]) -> Request:
+        opts = self._cq._options(kwargs, options, ConversationalQueryBlock.ChatResume)
+        self._ensure_open()
+        return Request(Op.ConversationalQueryResume, {**_lifecycle_controls(opts), **self._chat()})
+
+    def _end(self, options: ConversationalEndOptions | None, kwargs: dict[str, Any]) -> Request:
+        opts = self._cq._options(kwargs, options, ConversationalQueryBlock.ChatEnd)
+        self._ensure_open()
+        return Request(Op.ConversationalQueryEnd, {**_lifecycle_controls(opts), **self._chat()})
+
+    def _chat(self) -> dict[str, CppChatHandle]:
+        return {'handle': {'chat_id': self._chat_id, 'owner': self._owner}}
+
+    def _adopt(self, op: Op, raw: _LifecycleResult) -> None:
+        self._owner = raw['next_handle'].get('owner')
+        if op is Op.ConversationalQueryEnd and 'error' not in raw:
+            self._closed = True
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise InvalidArgumentException('The chat has ended.')
 
 
 class ConversationalQueryImpl(ConversationalQueryBase):
@@ -369,8 +527,37 @@ class ConversationalQueryImpl(ConversationalQueryBase):
               **kwargs: Any) -> ConversationalResult:
         return self.stream(self._query(prompt, keyspaces, options, kwargs))
 
+    def begin_chat(self,
+                   keyspaces: Iterable[ConversationalKeyspace],
+                   options: ConversationalBeginChatOptions | None = None,
+                   **kwargs: Any) -> ChatImpl:
+        request, model = self._begin_chat(keyspaces, options, kwargs)
+        handle = self.send(request, None)['next_handle']
+        return ChatImpl(self, handle['chat_id'], handle.get('owner'), model)
+
+    def attach_chat(self,
+                    handle: ConversationalQueryChatHandle,
+                    options: ConversationalAttachChatOptions | None = None,
+                    **kwargs: Any) -> ChatImpl:
+        return ChatImpl(self, *self._attach_chat(handle, options, kwargs))
+
+    def send(self, request: Request, on_result: Callable[[Op, _LifecycleResult], None] | None) -> _LifecycleResult:
+        """A lifecycle operation's result."""
+        obs = ObservableRequestHandler(request.op, self._instruments)
+        ret: Any = None
+        exc: BaseException | None = None
+        try:
+            kwargs = self._lifecycle_kwargs(request, obs)
+            ret = getattr(self._connection(), f'pycbc_{request.op.value}')(**kwargs)
+            return self._finish(request.op, ret, on_result)
+        except BaseException as ex:
+            exc = ex
+            raise
+        finally:
+            self._end_span(obs, ret, exc)
+
     def stream(self, request: Request) -> ConversationalResult:
-        """A query, returned at its first row, or at its end if it has none.  So an error before the
+        """A query or an ask, returned at its first row, or at its end if it has none.  So an error before the
         rows is raised here, and the generated statement is known.
 
         This adds no wait of its own with the current core, which hands a stream over only when its first row
@@ -388,3 +575,22 @@ class ConversationalQueryImpl(ConversationalQueryBase):
         return ClassicStreamingExecutor(self._connection(), self._spec(request),
                                         obs_handler=ObservableRequestHandler(request.op, self._instruments),
                                         streaming_timeout=self._query_timeout)
+
+
+class ChatImpl(ChatBase):
+    _cq: ConversationalQueryImpl
+
+    def ask(self, prompt: str, options: ConversationalAskOptions | None = None, **kwargs: Any) -> ConversationalResult:
+        return self._cq.stream(self._ask(prompt, options, kwargs))
+
+    def pause(self, options: ConversationalPauseOptions | None = None, **kwargs: Any) -> ConversationalMetaData:
+        raw = self._cq.send(self._pause(options, kwargs), self._adopt)
+        return _read(raw.get('meta'), raw.get('fields'))
+
+    def resume(self, options: ConversationalResumeOptions | None = None, **kwargs: Any) -> ConversationalMetaData:
+        raw = self._cq.send(self._resume(options, kwargs), self._adopt)
+        return _read(raw.get('meta'), raw.get('fields'))
+
+    def end(self, options: ConversationalEndOptions | None = None, **kwargs: Any) -> ConversationalMetaData:
+        raw = self._cq.send(self._end(options, kwargs), self._adopt)
+        return _read(raw.get('meta'), raw.get('fields'))

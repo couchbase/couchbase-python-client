@@ -85,7 +85,7 @@ _MANAGERS = ('analytics.AnalyticsIndexManager', 'buckets.BucketManager', 'collec
              'search.ScopeSearchIndexManager', 'users.UserManager', 'views.ViewIndexManager')
 _DATASTRUCTURES = ('CouchbaseList', 'CouchbaseMap', 'CouchbaseSet', 'CouchbaseQueue')
 _TRANSACTIONS = ('Transactions', 'AttemptContext')
-_CONVERSATIONAL_QUERY = ('ConversationalQuery',)
+_CONVERSATIONAL_QUERY = ('ConversationalQuery', 'ConversationalQueryChat')
 
 # (sync, acouchbase, txcouchbase), by qualified name.
 FACADES: tuple[tuple[str, str, str], ...] = (

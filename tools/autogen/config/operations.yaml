@@ -143,6 +143,11 @@ groups:
     ops:
       Query: {}
       ConversationalQuery: {}
+      ConversationalQueryBeginChat: {}
+      ConversationalQueryAsk: {}
+      ConversationalQueryPause: {}
+      ConversationalQueryResume: {}
+      ConversationalQueryEnd: {}
 
   - kind: Streaming
     service: Search

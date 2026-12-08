@@ -22,6 +22,8 @@ __all__ = [
     'ConversationalModelCredential',
     'ConversationalOutput',
     'ConversationalQuery',
+    'ConversationalQueryChat',
+    'ConversationalQueryChatHandle',
     'ConversationalTokenUsage',
 ]
 
@@ -32,6 +34,7 @@ from couchbase.common.conversational_query import ConversationalKeyspace  # noqa
 from couchbase.common.conversational_query import ConversationalMetaData  # noqa: F401
 from couchbase.common.conversational_query import ConversationalModelCredential  # noqa: F401
 from couchbase.common.conversational_query import ConversationalOutput  # noqa: F401
+from couchbase.common.conversational_query import ConversationalQueryChatHandle  # noqa: F401
 from couchbase.common.conversational_query import ConversationalTokenUsage  # noqa: F401
 
 if TYPE_CHECKING:
@@ -39,12 +42,25 @@ if TYPE_CHECKING:
 
     from typing_extensions import Unpack
 
-    from couchbase.common._interfaces._conversational_query import AsyncConversationalQueryInterface
-    from couchbase.common.options import ConversationalQueryOptions, ConversationalQueryOptionsKwargs
+    from couchbase.common._interfaces._conversational_query import AsyncChatInterface, AsyncConversationalQueryInterface
+    from couchbase.common.options import (ConversationalAskOptions,
+                                          ConversationalAskOptionsKwargs,
+                                          ConversationalAttachChatOptions,
+                                          ConversationalAttachChatOptionsKwargs,
+                                          ConversationalBeginChatOptions,
+                                          ConversationalBeginChatOptionsKwargs,
+                                          ConversationalEndOptions,
+                                          ConversationalEndOptionsKwargs,
+                                          ConversationalPauseOptions,
+                                          ConversationalPauseOptionsKwargs,
+                                          ConversationalQueryOptions,
+                                          ConversationalQueryOptionsKwargs,
+                                          ConversationalResumeOptions,
+                                          ConversationalResumeOptionsKwargs)
 
 
 class ConversationalQuery:
-    """Ask Query questions in natural language with :meth:`query`.
+    """Ask Query questions in natural language, once with :meth:`query` or as a chat with :meth:`begin_chat`.
 
     Get one from :meth:`~acouchbase.cluster.AsyncCluster.conversational_query`.  Query generates a SQL++ statement
     from the prompt and, unless told not to, runs it as the cluster's user.  The model is reached with its own
@@ -89,3 +105,178 @@ class ConversationalQuery:
                 type or range, or the model options do not suit the credential.
         """
         return await self._impl.query(prompt, keyspaces, options, **kwargs)
+
+    async def begin_chat(self,
+                         keyspaces: Iterable[ConversationalKeyspace],
+                         options: ConversationalBeginChatOptions | None = None,
+                         **kwargs: Unpack[ConversationalBeginChatOptionsKwargs]) -> ConversationalQueryChat:
+        """Begin a chat on one of the cluster's Query nodes, which then holds it.
+
+        Nothing here checks that the model is available or that the credential works with its provider, so an
+        error from either shows up on a later ask or pause.
+
+        Args:
+            keyspaces (Iterable[:class:`~couchbase.conversational_query.ConversationalKeyspace`]): The collections
+                the chat's statements may read.
+            options (:class:`~couchbase.options.ConversationalBeginChatOptions`, optional): Optional parameters for this
+                operation.
+            **kwargs: keyword arguments that can be used in place or to override provided
+                :class:`~couchbase.options.ConversationalBeginChatOptions`
+
+        Returns:
+            :class:`~acouchbase.conversational_query.ConversationalQueryChat`: The chat.
+
+        Raises:
+            :class:`~couchbase.exceptions.InvalidArgumentException`: If ``keyspaces`` is empty or holds something
+                other than a :class:`~couchbase.conversational_query.ConversationalKeyspace`, an option has the wrong
+                type or range, or the model options do not suit the credential.
+            :class:`~couchbase.exceptions.FeatureUnavailableException`: If the cluster does not support chats, or is
+                reached over Capella Private Link.
+        """
+        return ConversationalQueryChat(await self._impl.begin_chat(keyspaces, options, **kwargs))
+
+    def attach_chat(self,
+                    handle: ConversationalQueryChatHandle,
+                    options: ConversationalAttachChatOptions | None = None,
+                    **kwargs: Unpack[ConversationalAttachChatOptionsKwargs]) -> ConversationalQueryChat:
+        """Continue a chat from its handle, with the model and credential given here.  Nothing is sent to Query.
+
+        The handle holds no model or credential, so pass whatever the chat needs, or a later ask or summarizing
+        pause may fail.  Nothing here checks that the model is available or that the credential works with its
+        provider, so an error from either shows up on a later ask or pause.
+
+        It is not a coroutine, since it does no I/O.
+
+        Args:
+            handle (:class:`~couchbase.conversational_query.ConversationalQueryChatHandle`): The chat's handle.
+            options (:class:`~couchbase.options.ConversationalAttachChatOptions`, optional): Optional parameters for
+                this operation.
+            **kwargs: keyword arguments that can be used in place or to override provided
+                :class:`~couchbase.options.ConversationalAttachChatOptions`
+
+        Returns:
+            :class:`~acouchbase.conversational_query.ConversationalQueryChat`: The chat, routed as the handle says.
+
+        Raises:
+            :class:`~couchbase.exceptions.InvalidArgumentException`: If an option has the wrong type, or the model
+                options do not suit the credential.
+        """
+        return ConversationalQueryChat(self._impl.attach_chat(handle, options, **kwargs))
+
+
+class ConversationalQueryChat:
+    """A Conversational Query chat, held by one Query node.
+
+    Get one from :meth:`ConversationalQuery.begin_chat` or :meth:`ConversationalQuery.attach_chat`.  Operations may
+    run concurrently, but in no promised order, so the application must serialize pause, resume and end, here and on
+    every other ``ConversationalQueryChat`` for the same chat, and any other operations whose order matters.  An
+    operation whose outcome is unknown must not be repeated blindly.
+
+    Chats are not supported over Capella Private Link, or on a cluster without chat support.  There, an operation
+    that contacts Query raises :class:`~couchbase.exceptions.FeatureUnavailableException`.
+
+    If the task awaiting :meth:`pause`, :meth:`resume` or :meth:`end` is cancelled, the request may still complete on
+    the server, but this object keeps its previous owner and stays open.  Save or attach a handle only once the
+    outcome is known, after a :meth:`resume` for example, or begin a new chat.
+    """
+
+    def __init__(self, impl: AsyncChatInterface) -> None:
+        self._impl = impl
+
+    async def ask(self,
+                  prompt: str,
+                  options: ConversationalAskOptions | None = None,
+                  **kwargs: Unpack[ConversationalAskOptionsKwargs]) -> AsyncConversationalResult:
+        """Ask the next question in the chat.
+
+        Args:
+            prompt (str): The question.
+            options (:class:`~couchbase.options.ConversationalAskOptions`, optional): Optional parameters for this
+                operation.
+            **kwargs: keyword arguments that can be used in place or to override provided
+                :class:`~couchbase.options.ConversationalAskOptions`
+
+        Returns:
+            :class:`~acouchbase.conversational_query.AsyncConversationalResult`: The generated statement, then
+            its rows, read with ``async for`` if it ran.
+
+        Raises:
+            :class:`~couchbase.exceptions.ConversationalChatCurrentlyUnavailableException`: If the chat is not live
+                where it is routed; :meth:`resume` may make it live.
+        """
+        return await self._impl.ask(prompt, options, **kwargs)
+
+    async def pause(self,
+                    options: ConversationalPauseOptions | None = None,
+                    **kwargs: Unpack[ConversationalPauseOptionsKwargs]) -> ConversationalMetaData:
+        """Have Query save the chat, so that it can be resumed later, on any Query node.
+
+        Pausing and resuming need Enterprise Edition.  For their other server prerequisites, see the Couchbase Server
+        documentation.
+
+        Args:
+            options (:class:`~couchbase.options.ConversationalPauseOptions`, optional): Optional parameters for this
+                operation.
+            **kwargs: keyword arguments that can be used in place or to override provided
+                :class:`~couchbase.options.ConversationalPauseOptions`
+
+        Returns:
+            :class:`~couchbase.conversational_query.ConversationalMetaData`: The metadata Query returned.
+
+        Raises:
+            :class:`~couchbase.exceptions.ConversationalChatCurrentlyUnavailableException`: If the chat is not live
+                where it is routed.
+        """
+        return await self._impl.pause(options, **kwargs)
+
+    async def resume(self,
+                     options: ConversationalResumeOptions | None = None,
+                     **kwargs: Unpack[ConversationalResumeOptionsKwargs]) -> ConversationalMetaData:
+        """Make a paused chat live again, on the node it is routed to or, failing that, any Query node.
+
+        Pausing and resuming need Enterprise Edition.  For their other server prerequisites, see the Couchbase Server
+        documentation.
+
+        Args:
+            options (:class:`~couchbase.options.ConversationalResumeOptions`, optional): Optional parameters for this
+                operation.
+            **kwargs: keyword arguments that can be used in place or to override provided
+                :class:`~couchbase.options.ConversationalResumeOptions`
+
+        Returns:
+            :class:`~couchbase.conversational_query.ConversationalMetaData`: The metadata Query returned.
+        """
+        return await self._impl.resume(options, **kwargs)
+
+    async def end(self,
+                  options: ConversationalEndOptions | None = None,
+                  **kwargs: Unpack[ConversationalEndOptionsKwargs]) -> ConversationalMetaData:
+        """End the live chat.  This object cannot be used afterwards.  A paused chat has to be resumed first.
+
+        Handles saved before the end can still be attached, but cannot continue the chat.
+
+        Args:
+            options (:class:`~couchbase.options.ConversationalEndOptions`, optional): Optional parameters for this
+                operation.
+            **kwargs: keyword arguments that can be used in place or to override provided
+                :class:`~couchbase.options.ConversationalEndOptions`
+
+        Returns:
+            :class:`~couchbase.conversational_query.ConversationalMetaData`: The metadata Query returned.
+
+        Raises:
+            :class:`~couchbase.exceptions.ConversationalChatCurrentlyUnavailableException`: If the chat is not live
+                where it is routed.
+        """
+        return await self._impl.end(options, **kwargs)
+
+    def handle(self) -> ConversationalQueryChatHandle:
+        """Get a snapshot of what continuing the chat elsewhere needs.  Take a new one after each pause or resume.
+
+        Returns:
+            :class:`~couchbase.conversational_query.ConversationalQueryChatHandle`: The handle.
+
+        Raises:
+            :class:`~couchbase.exceptions.InvalidArgumentException`: If the chat has ended.
+        """
+        return self._impl.handle()

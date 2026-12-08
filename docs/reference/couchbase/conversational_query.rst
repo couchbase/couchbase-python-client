@@ -22,6 +22,12 @@ Conversational Query
 .. autoclass:: ConversationalQuery
    :members:
 
+.. autoclass:: ConversationalQueryChat
+   :members:
+
+.. autoclass:: ConversationalQueryChatHandle
+   :members:
+
 .. autoclass:: ConversationalResult
    :members:
    :inherited-members:

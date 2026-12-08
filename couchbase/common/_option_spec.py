@@ -265,11 +265,13 @@ CREDENTIAL = OptionSpec('credential')
 ENDPOINT = OptionSpec('endpoint')
 EXECUTE = OptionSpec('execute', boolean=True)
 HINT = OptionSpec('hint')
+INACTIVITY_TIMEOUT = OptionSpec('inactivity_timeout', duration=True)
 MODEL = OptionSpec('model')
 MODERATION = OptionSpec('moderation', boolean=True)
 OUTPUT = OptionSpec('output')
 OUTPUT_TOKEN_LIMIT = OptionSpec('output_token_limit')
 PROVIDER = OptionSpec('provider')
+SUMMARIZE = OptionSpec('summarize', boolean=True)
 USE_KNOWLEDGE = OptionSpec('use_knowledge', boolean=True)
 # The ordinary Query controls a prompt is sent with.
 _PROMPT_QUERY_KEYS = (SCAN_CONSISTENCY, CONSISTENT_WITH, SCAN_WAIT, USE_REPLICA, CLIENT_CONTEXT_ID, METRICS, PROFILE,
@@ -565,6 +567,30 @@ BLOCKS: dict[str, BlockSpec] = {
     # conversational query
     # ==========================================================================================
     # Each operation sends only what its class names; any other key is dropped.
+    'ConversationalAttachChatOptions': block(
+        MODEL, CREDENTIAL,
+        refuses_unknown=True,
+    ),
+    'ConversationalBeginChatOptions': block(
+        MODEL, CREDENTIAL, INACTIVITY_TIMEOUT, USE_KNOWLEDGE, TIMEOUT, PARENT_SPAN,
+        refuses_unknown=True,
+    ),
+    'ConversationalAskOptions': block(
+        HINT, EXECUTE, OUTPUT, *_PROMPT_QUERY_KEYS,
+        refuses_unknown=True,
+    ),
+    'ConversationalEndOptions': block(
+        TIMEOUT, PARENT_SPAN,
+        refuses_unknown=True,
+    ),
+    'ConversationalPauseOptions': block(
+        SUMMARIZE, TIMEOUT, PARENT_SPAN,
+        refuses_unknown=True,
+    ),
+    'ConversationalResumeOptions': block(
+        TIMEOUT, PARENT_SPAN,
+        refuses_unknown=True,
+    ),
     'ConversationalModelOptions': block(
         PROVIDER, NAME, ENDPOINT, OUTPUT_TOKEN_LIMIT, MODERATION, RAW,
     ),

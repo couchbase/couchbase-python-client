@@ -68,6 +68,9 @@ from couchbase.management.users import (Group,
                                         User)
 from couchbase.management.views import DesignDocument, View
 from couchbase.options import (ClusterOptions,
+                               ConversationalAskOptions,
+                               ConversationalAttachChatOptions,
+                               ConversationalBeginChatOptions,
                                ConversationalModelOptions,
                                ConversationalQueryOptions,
                                UnsignedInt64)
@@ -127,6 +130,9 @@ class ReprUnitTests:
         lambda: ConversationalQueryOptions(model=cast(Any, MappingProxyType({'raw': {'token': SECRET}}))),
         lambda: ConversationalQueryOptions(raw={'natural_cred': SECRET}),
         lambda: ConversationalQueryOptions(raw={'natural_config': {'api_key': SECRET}}),
+        lambda: ConversationalAskOptions(raw={'natural_config': {'api_key': SECRET}}),
+        lambda: ConversationalBeginChatOptions(model=cast(Any, {'raw': {'token': SECRET}})),
+        lambda: ConversationalAttachChatOptions(model=cast(Any, {'raw': {'token': SECRET}})),
     ])
     def test_a_secret_is_redacted(self, build: Callable[[], Any]) -> None:
         text = repr(build())
