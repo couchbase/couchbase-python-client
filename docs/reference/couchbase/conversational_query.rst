@@ -19,6 +19,9 @@ Conversational Query
    :members:
    :undoc-members:
 
+.. autoclass:: ConversationalQuery
+   :members:
+
 .. autoclass:: ConversationalResult
    :members:
    :inherited-members:

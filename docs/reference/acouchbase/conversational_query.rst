@@ -10,6 +10,9 @@ Conversational Query
    :members:
    :inherited-members:
 
+.. autoclass:: ConversationalQuery
+   :members:
+
 This module also publishes these, described where they are first documented:
 
 * :py:obj:`couchbase.conversational_query.ConversationalKeyspace`

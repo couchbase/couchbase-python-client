@@ -30,4 +30,4 @@ HOTEL = ConversationalKeyspace('travel-sample', 'inventory', 'hotel')
 HOTEL_COLLECTION = cast(Collection, SimpleNamespace(_impl=SimpleNamespace(bucket_name='travel-sample',
                                                                           scope_name='inventory'),
                                                     name='hotel'))
-HOTEL_KEYSPACE = ['travel-sample', 'inventory', 'hotel']
+HOTEL_KEYSPACE = {'bucket': 'travel-sample', 'scope': 'inventory', 'collection': 'hotel'}

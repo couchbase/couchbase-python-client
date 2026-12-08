@@ -31,6 +31,7 @@ from couchbase.common._logging import warn_if_logging_unconfigured
 from couchbase.common._registry import CLUSTER, resolve
 from couchbase.common._supportability import Supportability
 from couchbase.common.protocol import CouchbaseProtocol
+from couchbase.conversational_query import ConversationalQuery
 from couchbase.management.analytics import AnalyticsIndexManager
 from couchbase.management.buckets import BucketManager
 from couchbase.management.eventing import EventingFunctionManager
@@ -604,6 +605,18 @@ class Cluster:
                     print(f'Found row: {row}')
         """
         return self._impl.search(index, request, options, **kwargs)
+
+    def conversational_query(self) -> ConversationalQuery:
+        """Get the cluster's Conversational Query API, for asking Query questions in natural language.
+
+        Returns:
+            :class:`~couchbase.conversational_query.ConversationalQuery`: The API.
+
+        Raises:
+            :class:`~couchbase.exceptions.FeatureUnavailableException`: Over ``couchbase2://``, which does not
+                support it.
+        """
+        return ConversationalQuery(self._impl.conversational_query())
 
     def buckets(self) -> BucketManager:
         """Get a manager for the buckets of this cluster.

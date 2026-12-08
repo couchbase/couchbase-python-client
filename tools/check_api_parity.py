@@ -85,6 +85,7 @@ _MANAGERS = ('analytics.AnalyticsIndexManager', 'buckets.BucketManager', 'collec
              'search.ScopeSearchIndexManager', 'users.UserManager', 'views.ViewIndexManager')
 _DATASTRUCTURES = ('CouchbaseList', 'CouchbaseMap', 'CouchbaseSet', 'CouchbaseQueue')
 _TRANSACTIONS = ('Transactions', 'AttemptContext')
+_CONVERSATIONAL_QUERY = ('ConversationalQuery',)
 
 # (sync, acouchbase, txcouchbase), by qualified name.
 FACADES: tuple[tuple[str, str, str], ...] = (
@@ -101,6 +102,8 @@ FACADES: tuple[tuple[str, str, str], ...] = (
       for d in _DATASTRUCTURES),
     *((f'couchbase.transactions.transactions.{t}', f'acouchbase.transactions.transactions.{t}',
        f'txcouchbase.transactions.transactions.{t}') for t in _TRANSACTIONS),
+    *((f'couchbase.conversational_query.{c}', f'acouchbase.conversational_query.{c}',
+       f'txcouchbase.conversational_query.{c}') for c in _CONVERSATIONAL_QUERY),
 )
 
 

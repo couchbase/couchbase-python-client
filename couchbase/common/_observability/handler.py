@@ -111,6 +111,9 @@ _RFC_DURABILITY_NAMES: dict[int, str] = {
 _QUERY_CONTEXT_PATTERN = re.compile(r'(?:default:)?(?:`([^`]+)`|([^.`]+))\.(?:`([^`]+)`|([^.`]+))')
 # A multi or datastructure operation is metered as the operations it is made of, never itself.
 _METERED_BY_PART = (OpKind.KeyValueMulti, OpKind.Datastructure)
+# A Conversational Query error carries the statement in its context, and the statement can contain the prompt
+# (SDK-RFC 86).
+_CONVERSATIONAL_QUERY_OPS = frozenset(op for op in Op if op.name.startswith('ConversationalQuery'))
 
 
 def _traced(op: Op) -> tuple[str, ServiceType]:
@@ -717,7 +720,8 @@ class ObservableRequestHandlerTracerImpl:
 
         if self._wrapped_span:
             if exc_val is not None and not self.is_legacy:
-                self._wrapped_span.record_exception(exc_val)
+                self._wrapped_span.record_exception(exc_val,
+                                                    with_context=self._op not in _CONVERSATIONAL_QUERY_OPS)
             self._wrapped_span.end(self._end_time)
 
     def reset(self, op: Op, exc_val: BaseException | None = None) -> None:
@@ -935,18 +939,22 @@ class WrappedSpan:
         self._status = status
         self._request_span.set_status(status)
 
-    def record_exception(self, exc: BaseException) -> None:
-        """Mark the span failed, with an `exception` event describing `exc` as OpenTelemetry's own would."""
+    def record_exception(self, exc: BaseException, with_context: bool = True) -> None:
+        """Mark the span failed, with an `exception` event describing `exc` as OpenTelemetry's own would.
+
+        For Conversational Query, record only the exception type. Error messages and tracebacks can contain user data.
+        """
         self.set_status(SpanStatusCode.ERROR)
         if not self._is_recording:
             return
         exc_type = type(exc)
         module = exc_type.__module__
-        self._request_span.add_event(_EXC_EVENT, {
-            _EXC_TYPE: exc_type.__qualname__ if module == 'builtins' else f'{module}.{exc_type.__qualname__}',
-            _EXC_MESSAGE: str(exc),
-            _EXC_STACKTRACE: ''.join(traceback.format_exception(exc_type, exc, exc.__traceback__)),
-        })
+        event: dict[str, SpanAttributeValue] = {
+            _EXC_TYPE: exc_type.__qualname__ if module == 'builtins' else f'{module}.{exc_type.__qualname__}'}
+        if with_context:
+            event[_EXC_MESSAGE] = str(exc)
+            event[_EXC_STACKTRACE] = ''.join(traceback.format_exception(exc_type, exc, exc.__traceback__))
+        self._request_span.add_event(_EXC_EVENT, event)
 
     def start_dispatch_span(self, name: str) -> RequestSpanProtocol:
         """A child span for one dispatch, for a protocol that dispatches in Python rather than in the core."""

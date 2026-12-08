@@ -43,6 +43,8 @@ txcouchbase.collection.Collection.query_indexes: collection-level query index ma
 txcouchbase.management.queries.CollectionQueryIndexManager: collection-level query index management is not offered on txcouchbase
 txcouchbase.collection.Collection.couchbase_*: datastructures are not offered on txcouchbase
 txcouchbase.datastructures.*: datastructures are not offered on txcouchbase
+txcouchbase.cluster.Cluster.conversational_query: Conversational Query is not offered on txcouchbase
+txcouchbase.conversational_query.*: Conversational Query is not offered on txcouchbase
 
 # The bucket opens on the event loop once the cluster is connected, so the call cannot fail the way the
 # synchronous open does; a bucket that cannot be opened fails the first operation awaited on it.

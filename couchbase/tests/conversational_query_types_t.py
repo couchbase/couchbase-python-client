@@ -32,7 +32,7 @@ class ConversationalQueryTypesUnitTests:
 
     def test_a_keyspace_is_made_from_names_or_from_a_collection(self) -> None:
         assert ConversationalKeyspace.from_collection(HOTEL_COLLECTION) == HOTEL
-        assert (HOTEL.bucket_name, HOTEL.scope_name, HOTEL.collection_name) == tuple(HOTEL_KEYSPACE)
+        assert (HOTEL.bucket_name, HOTEL.scope_name, HOTEL.collection_name) == tuple(HOTEL_KEYSPACE.values())
 
     @pytest.mark.parametrize('names', [('', 's', 'c'), ('b', '', 'c'), ('b', 's', ''), (cast(Any, None), 's', 'c'),
                                        ('b', cast(Any, 1), 'c')])

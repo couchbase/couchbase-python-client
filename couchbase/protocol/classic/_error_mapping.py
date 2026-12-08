@@ -311,7 +311,18 @@ class ErrorMapper:
             if isinstance(err_ctx, QueryErrorContext):
                 if mapping is None:
                     mapping = QUERY_ERROR_MAPPING
-                exc_class = ErrorMapper._parse_http_context(err_ctx, mapping, err_info=err_info)
+                if 'operation' in ctx:
+                    # Conversational Query, whose context names its operation.  RFC 86 has the first error decide,
+                    # and the core has mapped it.  The SDK matches that error's message when it has no exception for
+                    # the core's code (index_failure, say).  It also matches it for 19255 and a 19243 without a nested
+                    # 19240, which RFC 86 leaves to Query's handling and the core gives its fallback code (3 or 5).
+                    # The message then narrows it as it would for Query.  Later errors in the body are ignored.
+                    if (base_exc.err() not in ERROR_MAP
+                            or (err_ctx.first_error_code in (19243, 19255) and base_exc.err() in (3, 5))):
+                        exc_class = ErrorMapper._process_mapping(ErrorMapper._compile(mapping),
+                                                                 err_ctx.first_error_message or '')
+                else:
+                    exc_class = ErrorMapper._parse_http_context(err_ctx, mapping, err_info=err_info)
             elif isinstance(err_ctx, HTTPErrorContext):
                 exc_class = ErrorMapper._parse_http_context(err_ctx, mapping, err_info=err_info)
             elif isinstance(err_ctx, KeyValueErrorContext):

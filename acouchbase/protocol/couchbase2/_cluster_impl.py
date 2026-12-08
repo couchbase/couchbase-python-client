@@ -347,3 +347,6 @@ class AsyncClusterImpl:
 
     def eventing_function_mgmt(self) -> NoReturn:
         raise unsupported('Eventing function management')
+
+    def conversational_query(self) -> NoReturn:
+        raise unsupported('Conversational Query')

@@ -47,6 +47,8 @@ if TYPE_CHECKING:
     from couchbase.common._interfaces._bucket_mgmt import (AsyncBucketMgmtInterface,
                                                            BucketMgmtInterface,
                                                            TxBucketMgmtInterface)
+    from couchbase.common._interfaces._conversational_query import (AsyncConversationalQueryInterface,
+                                                                    ConversationalQueryInterface)
     from couchbase.common._interfaces._eventing_function_mgmt import (AsyncEventingFunctionMgmtInterface,
                                                                       EventingFunctionMgmtInterface)
     from couchbase.common._interfaces._query_index_mgmt import (AsyncQueryIndexMgmtInterface,
@@ -143,6 +145,8 @@ class ClusterInterface(Protocol):
 
     def eventing_function_mgmt(self) -> EventingFunctionMgmtInterface: ...
 
+    def conversational_query(self) -> ConversationalQueryInterface: ...
+
 
 class AsyncClusterInterface(Protocol):
     def __init__(self,
@@ -215,6 +219,8 @@ class AsyncClusterInterface(Protocol):
     def search_index_mgmt(self) -> AsyncSearchIndexMgmtInterface: ...
 
     def eventing_function_mgmt(self) -> AsyncEventingFunctionMgmtInterface: ...
+
+    def conversational_query(self) -> AsyncConversationalQueryInterface: ...
 
 
 class TxClusterInterface(Protocol):

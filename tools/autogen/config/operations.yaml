@@ -142,6 +142,7 @@ groups:
     span: name
     ops:
       Query: {}
+      ConversationalQuery: {}
 
   - kind: Streaming
     service: Search

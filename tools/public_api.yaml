@@ -77,6 +77,7 @@ modules:
       - ConversationalMetaData
       - ConversationalModelCredential
       - ConversationalOutput
+      - ConversationalQuery
       - ConversationalTokenUsage
     compat: {}
   acouchbase.datastructures:
@@ -1777,6 +1778,7 @@ modules:
       - ConversationalMetaData
       - ConversationalModelCredential
       - ConversationalOutput
+      - ConversationalQuery
       - ConversationalResult
       - ConversationalTokenUsage
     compat: {}

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from acouchbase.protocol.classic._bucket_impl import AsyncBucketImpl
 from acouchbase.protocol.classic._client_adapter import AsyncClientAdapter
+from acouchbase.protocol.classic._conversational_query import AsyncConversationalQueryImpl
 from acouchbase.protocol.classic._management._analytics_mgmt_impl import AsyncAnalyticsMgmtImpl
 from acouchbase.protocol.classic._management._bucket_mgmt_impl import AsyncBucketMgmtImpl
 from acouchbase.protocol.classic._management._eventing_function_mgmt_impl import AsyncEventingFunctionMgmtImpl
@@ -264,6 +265,10 @@ class AsyncClusterImpl:
     def eventing_function_mgmt(self) -> AsyncEventingFunctionMgmtImpl:
         """**INTERNAL**"""
         return AsyncEventingFunctionMgmtImpl(self._client_adapter, self.observability_instruments)
+
+    def conversational_query(self) -> AsyncConversationalQueryImpl:
+        """**INTERNAL**"""
+        return AsyncConversationalQueryImpl(self)
 
     async def close_connection(self) -> None:
         """**INTERNAL**"""

@@ -178,6 +178,7 @@ class Op(Enum):
     RangeScan = ('range_scan', 'range_scan', OpKind.Streaming, ServiceType.KeyValue, True)
     AnalyticsQuery = ('analytics_query', 'analytics_query', OpKind.Streaming, ServiceType.Analytics, False)
     Query = ('query', 'query', OpKind.Streaming, ServiceType.Query, False)
+    ConversationalQuery = ('conversational_query', 'conversational_query', OpKind.Streaming, ServiceType.Query, False)
     SearchQuery = ('search_query', 'search_query', OpKind.Streaming, ServiceType.Search, True)
     ViewQuery = ('view_query', 'view_query', OpKind.Streaming, ServiceType.Views, True)
     AnalyticsDatasetCreate = ('analytics_dataset_create',

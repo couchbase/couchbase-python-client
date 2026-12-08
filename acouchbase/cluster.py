@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 from acouchbase import get_event_loop  # noqa: F401
 from acouchbase.bucket import AsyncBucket
+from acouchbase.conversational_query import ConversationalQuery
 from acouchbase.management.analytics import AnalyticsIndexManager
 from acouchbase.management.buckets import BucketManager
 from acouchbase.management.eventing import EventingFunctionManager
@@ -640,6 +641,18 @@ class AsyncCluster:
                     print(f'Found row: {row}')
         """
         return self._impl.search(index, request, options, **kwargs)
+
+    def conversational_query(self) -> ConversationalQuery:
+        """Get the cluster's Conversational Query API, for asking Query questions in natural language.
+
+        Returns:
+            :class:`~acouchbase.conversational_query.ConversationalQuery`: The API.
+
+        Raises:
+            :class:`~couchbase.exceptions.FeatureUnavailableException`: Over ``couchbase2://``, which does not
+                support it.
+        """
+        return ConversationalQuery(self._impl.conversational_query())
 
     def buckets(self) -> BucketManager:
         """Get a manager for the buckets of this cluster.

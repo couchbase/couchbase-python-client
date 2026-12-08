@@ -39,6 +39,7 @@ from couchbase.protocol.classic._cluster_types import (CreateConnectionRequest,
                                                        cluster_streaming_timeouts,
                                                        connect_options,
                                                        timeout_ms)
+from couchbase.protocol.classic._conversational_query import ConversationalQueryImpl
 from couchbase.protocol.classic._management._analytics_mgmt_impl import AnalyticsMgmtImpl
 from couchbase.protocol.classic._management._bucket_mgmt_impl import BucketMgmtImpl
 from couchbase.protocol.classic._management._eventing_function_mgmt_impl import EventingFunctionMgmtImpl
@@ -243,6 +244,10 @@ class ClusterImpl:
     def bucket_mgmt(self) -> BucketMgmtImpl:
         """**INTERNAL**"""
         return BucketMgmtImpl(self._client_adapter, self.observability_instruments)
+
+    def conversational_query(self) -> ConversationalQueryImpl:
+        """**INTERNAL**"""
+        return ConversationalQueryImpl(self)
 
     def analytics_mgmt(self) -> AnalyticsMgmtImpl:
         """**INTERNAL**"""
