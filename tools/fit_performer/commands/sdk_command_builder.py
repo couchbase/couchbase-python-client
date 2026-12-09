@@ -22,6 +22,7 @@ from google.protobuf import timestamp_pb2 as timestamp
 
 from .bucket_manager_commands import BucketManagerCommandBuilder
 from .collection_manager_commands import CollectionManagerCommandBuilder
+from .conversational_query_commands import ConversationalQueryCommand
 from .eventing_function_manager_commands import EventingFunctionManagerCommandBuilder
 from .kv_commands import KvCommandBuilder
 from .query_commands import QueryCommandBuilder
@@ -85,6 +86,9 @@ class SdkCommandBuilder:
             if cluster_cmd_type == 'authenticator':
                 return UpdateAuthenticatorCommand.create_command(
                     auth_message=cluster_cmd.authenticator, **cmd_kwargs)
+            if cluster_cmd_type == 'conversational_query':
+                return ConversationalQueryCommand.create_command(
+                    command=cluster_cmd.conversational_query, **cmd_kwargs)
             raise NotImplementedError(f'Cluster-level command `{cluster_cmd_type}` not implemented in performer')
 
         elif cmd_type == 'bucket_command':

@@ -34,6 +34,7 @@ from couchbase.options import (ClusterOptions,
                                IpProtocol,
                                TLSVerifyMode)
 
+from ..commands.conversational_query_commands import forget_chats
 from ..commands.sdk_commands import SdkCommandOptions
 
 if TYPE_CHECKING:
@@ -58,6 +59,7 @@ class ConnectionCache:
 
     def close(self) -> None:
         if self.cluster:
+            forget_chats(self.cluster)
             self.cluster.close()
         if self.tracer_provider:
             self.tracer_provider.shutdown()

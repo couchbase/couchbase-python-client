@@ -41,6 +41,7 @@ from couchbase.exceptions import (AmbiguousTimeoutException,
                                   CasMismatchException,
                                   CollectionAlreadyExistsException,
                                   CollectionNotFoundException,
+                                  ConversationalChatCurrentlyUnavailableException,
                                   CouchbaseException,
                                   DeltaInvalidException,
                                   DocumentExistsException,
@@ -308,6 +309,7 @@ class SdkCommandResult:
         ValueTooDeepException: exceptions_pb.SDK_VALUE_TOO_DEEP_EXCEPTION,
         UnsupportedOperation: exceptions_pb.SDK_UNSUPPORTED_OPERATION_EXCEPTION,
         DocumentNotLockedException: exceptions_pb.SDK_DOCUMENT_NOT_LOCKED_EXCEPTION,
+        ConversationalChatCurrentlyUnavailableException: exceptions_pb.SDK_CHAT_CURRENTLY_UNAVAILABLE_EXCEPTION,
     }
 
     @classmethod

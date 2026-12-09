@@ -66,4 +66,5 @@ SDK_CAPS = [
     sdk_caps_pb.SDK_HTTP_400_INVALID_ARGUMENT,
     sdk_caps_pb.PROTOSTELLAR,
     sdk_caps_pb.SDK_COUCHBASE2_OBSERVABILITY,
+    sdk_caps_pb.SDK_CONVERSATIONAL_QUERY,
 ]
