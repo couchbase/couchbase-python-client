@@ -24,6 +24,7 @@ from tools.autogen.core.binding_builder import BindingBuilder
 from tools.autogen.core.cpp_type_parser import CppTypeParser
 from tools.autogen.core.generate_binding_files import BindingGenerator
 from tools.autogen.core.post_process import restore_unchanged, run_pre_commit
+from tools.autogen.core.sections import check_text, restamp_files
 from tools.autogen.core.type_inspector import inspect_types
 from tools.autogen.core.validators import validate_llvm_compatibility
 
@@ -50,8 +51,15 @@ def llvm_options(command):
     return command
 
 
-def _post_process(output_files, repo_root: Path, skip_format: bool, skip_restore: bool) -> None:
-    """Format the generated files, then drop the ones that did not really change."""
+def _post_process(output_files,
+                  repo_root: Path,
+                  skip_format: bool,
+                  skip_restore: bool,
+                  fresh: bool) -> None:
+    """Format the generated files, stamp their Content-Hash, then drop the ones that did not really change."""
+    # After generate every body is the generator's.  Otherwise restamp only bodies that still match,
+    # so formatting is accepted and a hand edit is not.
+    to_stamp = output_files if fresh else [p for p in output_files if not check_text(p.read_text())]
     if not skip_format:
         click.echo(f"\n{'-'*60}")
         click.echo('Formatting generated files (pre-commit)...')
@@ -62,6 +70,8 @@ def _post_process(output_files, repo_root: Path, skip_format: bool, skip_restore
                         fg='yellow')
         elif output.strip():
             click.echo(output.strip())
+
+    restamp_files(to_stamp)
 
     if skip_restore:
         return
@@ -208,7 +218,8 @@ def generate(llvm_version: str | None,  # noqa: C901
             _post_process(generator.output_files,
                           project_root,
                           skip_format=no_format,
-                          skip_restore=no_restore_unchanged)
+                          skip_restore=no_restore_unchanged,
+                          fresh=True)
 
         click.echo(f"\n{'='*60}")
         if dry_run:
@@ -370,7 +381,7 @@ def tidy(config_path: Path | None, output_path: Path | None, no_format: bool):
                                      binding_builder=None,
                                      templates_dir=autogen_root / 'templates' / 'bindings',
                                      output_root=output_path)
-        _post_process(generator.output_files, project_root, skip_format=no_format, skip_restore=False)
+        _post_process(generator.output_files, project_root, skip_format=no_format, skip_restore=False, fresh=False)
     except Exception as e:
         click.secho(f'\nError during tidy: {e}', fg='red', bold=True)
         raise click.Abort()

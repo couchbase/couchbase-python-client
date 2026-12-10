@@ -22,6 +22,7 @@ import click
 
 from tools.autogen.commands.operations import operations_group
 from tools.autogen.commands.protos import protos_group
+from tools.autogen.commands.sections import sections_group
 
 
 class _Lazy(click.Group):
@@ -67,6 +68,7 @@ def cli(ctx):
 
 cli.add_command(operations_group)
 cli.add_command(protos_group)
+cli.add_command(sections_group)
 
 
 if __name__ == "__main__":

@@ -125,7 +125,10 @@ class BindingBuilder:
     def get_cpp_type(self, cpp_ft: CppField | CppType) -> str:  # noqa: C901
         cpp_type = ''
         if 'cpp_type' not in cpp_ft:
-            if 'of' in cpp_ft:
+            if 'of' in cpp_ft and isinstance(cpp_ft['of'], list):
+                # A nested std::variant, e.g. std::optional<std::variant<...>>.
+                cpp_type += f"{cpp_ft['name']}<{', '.join(self.get_cpp_type(t) for t in cpp_ft['of'])}>"
+            elif 'of' in cpp_ft:
                 cpp_type += f"{cpp_ft['name']}<"
                 cpp_type += self.get_cpp_type(cpp_ft['of'])
                 if 'to' in cpp_ft:
@@ -239,7 +242,7 @@ class BindingBuilder:
     def get_py_container_type(self, container: CppType) -> str:
         name = container['name']
         if name == 'std::variant':
-            raise NotImplementedError('Nested std::variant is not yet implement.')
+            return ' | '.join(self.get_py_type(sub_type) for sub_type in container['of'])
         if name == 'std::map':
             key = self.get_py_type_helper(container['of']['name'])
             return f'dict[{key}, {self.get_py_type(container["to"])}]'

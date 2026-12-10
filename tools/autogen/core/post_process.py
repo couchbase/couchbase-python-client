@@ -23,14 +23,15 @@ delta is the per-run header metadata.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
-# Generated-On changes every run and Content-Hash is derived from the body, so neither line
-# says anything about whether the generated output actually changed.
-RUN_METADATA_RE = re.compile(r'^[ \t]*(?://|#)[ \t]*(?:Generated-On|Content-Hash):.*$\n?', re.MULTILINE)
+# Generated-On changes every run, so it says nothing about whether the output changed.  Content-Hash
+# is not run metadata: it is stamped over the formatted body, so it changes only with the body.
+RUN_METADATA_RE = re.compile(r'^[ \t]*(?://|#)[ \t]*Generated-On:.*$\n?', re.MULTILINE)
 
 
 def strip_run_metadata(content: str) -> str:
@@ -50,11 +51,14 @@ def run_pre_commit(paths: list[Path], repo_root: Path) -> tuple[bool, str]:
     # Fixer hooks report failure on the run that rewrites a file, so a second pass is what
     # tells us whether anything is genuinely wrong.
     output = ''
+    # The hash is stamped after this pass, so the hook that checks it would only fail here.
+    env = {**os.environ, 'SKIP': ','.join(filter(None, [os.environ.get('SKIP'), 'autogen-sections']))}
     for _ in range(2):
         completed = subprocess.run(['pre-commit', 'run', '--files', *rel_paths],
                                    cwd=repo_root,
                                    capture_output=True,
-                                   text=True)
+                                   text=True,
+                                   env=env)
         output = completed.stdout + completed.stderr
         if completed.returncode == 0:
             break

@@ -230,6 +230,30 @@ repos:
         additional_dependencies: [click, jinja2, pyyaml]
         pass_filenames: false
         files: ^(tools/autogen/(cli\.py|(config|core|commands)/protos[./])|couchbase/protocol/couchbase2/_generated/)
+      - id: autogen-sections
+        name: generated binding sections against the Content-Hash they carry
+        # Reads files only, so it needs neither libclang nor the C++ headers.  Rationale in the
+        # docstring of tools/autogen/core/sections.py.
+        entry: python -m tools.autogen sections check
+        language: python
+        additional_dependencies: [click, jinja2, pyyaml]
+        pass_filenames: false
+        files: |
+          (?x)^(
+            src/cpp_core_(enums|types)_autogen\.hxx|
+            src/operations_autogen\.hxx|
+            src/pycbc_connection\.cxx|
+            src/pycbc_dict_keys\.[ch]xx|
+            src/pycbc_kv_request\.[ch]xx|
+            couchbase/protocol/classic/_bindings\.py|
+            couchbase/protocol/classic/_binding_map\.py|
+            couchbase/protocol/classic/_pycbc_core/_core\.pyi|
+            couchbase/protocol/classic/_pycbc_core/binding_cpp_types\.py|
+            couchbase/protocol/classic/_pycbc_core/binding_map_types\.py|
+            tools/autogen/cli\.py|
+            tools/autogen/config/bindings\.yaml|
+            tools/autogen/(core|commands)/sections\.py
+          )$
   - repo: local
     hooks:
       - id: docgen

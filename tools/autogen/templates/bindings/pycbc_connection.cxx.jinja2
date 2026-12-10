@@ -69,6 +69,9 @@ static PyMethodDef pycbc_connection_methods[] = {
     // Key-Value Range Scan
     { "pycbc_kv_range_scan", (PyCFunction)pycbc_connection__kv_range_scan__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("KV range scan operation") },
 
+    // Streamed Query
+    { "pycbc_query_stream", (PyCFunction)pycbc_connection__query_stream__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("HTTP query operation, streamed row by row") },
+
     // Observability
     { "pycbc_get_cluster_labels", (PyCFunction)pycbc_connection__get_cluster_labels__, METH_VARARGS | METH_KEYWORDS, PyDoc_STR("Get cluster labels") },
 
