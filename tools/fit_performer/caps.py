@@ -67,4 +67,5 @@ SDK_CAPS = [
     sdk_caps_pb.PROTOSTELLAR,
     sdk_caps_pb.SDK_COUCHBASE2_OBSERVABILITY,
     sdk_caps_pb.SDK_CONVERSATIONAL_QUERY,
+    sdk_caps_pb.SDK_SUBDOC_INCREASED_MAX_PATHS,
 ]
