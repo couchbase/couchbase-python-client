@@ -105,7 +105,7 @@ class RowStream:
         self.core_span: dict[str, Any] | None = None
         self.cancelled = False
 
-    def take_rows(self, timeout: float) -> list[Any]:
+    def take_rows(self, timeout: float) -> list[Any] | None:
         return [self._next()]
 
     def request_row(self, callback: Callable[[Any], None]) -> None:

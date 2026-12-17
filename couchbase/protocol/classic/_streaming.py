@@ -22,7 +22,8 @@ queued.  The asyncio and Twisted executors are in each package's ``protocol.clas
 
 A service that can stream rows (an adhoc query) instead hands out items as they arrive: a row's
 bytes, the error, the final item, or ``None`` once cancelled.  The blocking executor takes them in
-batches, waiting in the core without the GIL; the asyncio executor asks for one per callback.
+batches, waiting in the core without the GIL; the asyncio executor takes them in batches too, and
+asks for one per callback only when none is ready.
 """
 
 from __future__ import annotations

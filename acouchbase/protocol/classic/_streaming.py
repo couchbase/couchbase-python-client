@@ -19,19 +19,22 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections import deque
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from couchbase.common._streaming import (AsyncStreamingExecutor,
                                          FinalMetadataT,
                                          RowT)
-from couchbase.protocol.classic._streaming import (_NO_ITEM,
-                                                   ClassicStream,
-                                                   ClassicStreamSpec)
+from couchbase.protocol.classic._streaming import ClassicStream, ClassicStreamSpec
 
 if TYPE_CHECKING:
     from couchbase.common._observability import ObservableRequestHandler
     from couchbase.protocol.classic._pycbc_core import pycbc_connection
+
+# Reading buffered rows does not suspend the coroutine. Yield periodically so a fast
+# reader still gives other tasks a chance to run.
+_ROWS_PER_YIELD = 32
 
 
 def response_signal(loop: asyncio.AbstractEventLoop) -> tuple[asyncio.Future[None], Callable[[Any], None]]:
@@ -61,7 +64,8 @@ class ClassicAsyncStreamingExecutor(AsyncStreamingExecutor[RowT, FinalMetadataT]
     """Classic's asyncio executor: no thread waits on the core.
 
     A buffered request's submit awaits the core's callback, and its reads then never wait.  A row
-    stream awaits a future per row instead, resolved from the core's callback.
+    stream takes every row read ahead at once and returns them one by one; only when none are ready
+    does it await a future, resolved from the core's callback.
     """
 
     def __init__(self,
@@ -76,16 +80,17 @@ class ClassicAsyncStreamingExecutor(AsyncStreamingExecutor[RowT, FinalMetadataT]
                                      obs_handler=obs_handler,
                                      streaming_timeout=streaming_timeout)
         self._loop = loop
-        # The first item, waited for by peek() and not yet taken.
-        self._first: Any = _NO_ITEM
+        # Items taken from the read-ahead and not yet returned, and how many have been returned.
+        self._items: deque[Any] = deque()
+        self._taken = 0
 
     async def peek(self) -> Any:
         """Wait for the row stream's first item and return it without taking it.  If the wait is cancelled, the
         caller ends the stream, as with the blocking peek.
         """
-        if self._first is _NO_ITEM:
-            self._first = await self._next_item()
-        return self._first
+        if not self._items:
+            await self._take_items()
+        return self._items[0]
 
     def head(self) -> Any:
         """What the response said before its rows, once the row stream has started; else ``None``."""
@@ -102,15 +107,22 @@ class ClassicAsyncStreamingExecutor(AsyncStreamingExecutor[RowT, FinalMetadataT]
     async def next_row(self) -> RowT:
         if self._stream.streams_rows:
             # A row stream ends its span at its terminal, through finalize.
-            item, self._first = self._first, _NO_ITEM
-            if item is _NO_ITEM:
-                item = await self._next_item()
+            if not self._items:
+                await self._take_items()
+            # Popped before the yield: a close during it clears the rest, and this read still returns its row.
+            item = self._items.popleft()
+            self._taken += 1
+            if self._taken % _ROWS_PER_YIELD == 0:
+                await asyncio.sleep(0)
             return self._stream.accept(item, StopAsyncIteration)
         # The rows are already queued, so without this a drain would hold the loop to the last row.
         await asyncio.sleep(0)
         row = self._stream.fetch(StopAsyncIteration)
         self._stream.end_span(None)
         return row
+
+    async def _take_items(self) -> None:
+        self._items.extend(self._stream.take_rows(0) or [await self._next_item()])
 
     async def _next_item(self) -> Any:
         item_ready: asyncio.Future[Any] = self._loop.create_future()
@@ -146,3 +158,6 @@ class ClassicAsyncStreamingExecutor(AsyncStreamingExecutor[RowT, FinalMetadataT]
 
     def _cancel(self) -> None:
         self._stream.cancel()
+
+    def _release(self) -> None:
+        self._items.clear()

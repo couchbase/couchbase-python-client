@@ -27,7 +27,9 @@ from typing import Any, cast
 import pytest
 
 from acouchbase.protocol.classic._range_scan import ClassicAsyncRangeScanExecutor
-from acouchbase.protocol.classic._streaming import ClassicAsyncStreamingExecutor, response_signal
+from acouchbase.protocol.classic._streaming import (_ROWS_PER_YIELD,
+                                                    ClassicAsyncStreamingExecutor,
+                                                    response_signal)
 from acouchbase.result import AsyncScanResultIterable
 from couchbase.common._observability import ObservableRequestHandler
 from couchbase.common._streaming import AsyncRowIterator
@@ -239,6 +241,8 @@ class _RowStream:
     # thread of its own as the core's IO thread would.
 
     def __init__(self) -> None:
+        # The rows read ahead, taken a batch a call.
+        self.batches: list[list[Any]] = []
         self.waiting: Any = None
         self.requests = 0
         self.cancel_calls = 0
@@ -246,6 +250,9 @@ class _RowStream:
         self.core_span: str | None = None
         # As the binding sets it once the stream has started; only a Conversational Query source has one.
         self.head: Any = None
+
+    def take_rows(self, timeout: float) -> list[Any] | None:
+        return self.batches.pop(0) if self.batches else None
 
     def request_row(self, callback: Any) -> None:
         self.requests += 1
@@ -344,6 +351,62 @@ class ClassicAsyncRowStreamUnitTests:
         finally:
             ticker.cancel()
         assert ticks - start >= 3
+
+    @pytest.mark.asyncio
+    async def test_rows_read_ahead_are_taken_at_once_and_yield_every_few_rows(self) -> None:
+        rows, row_stream, _ = _row_stream_rows()
+        row_stream.batches = [[b'{"a": 1}'] * 2 * _ROWS_PER_YIELD, [SimpleNamespace(raw_result={'metadata': None})]]
+        ticks = 0
+
+        async def _ticker() -> None:
+            nonlocal ticks
+            while True:
+                ticks += 1
+                await asyncio.sleep(0)
+
+        ticker = asyncio.ensure_future(_ticker())
+        await asyncio.sleep(0)
+        start = ticks
+        try:
+            assert [row async for row in rows] == [{'a': 1}] * 2 * _ROWS_PER_YIELD
+        finally:
+            ticker.cancel()
+        assert row_stream.requests == 0
+        # The other task ran once for every _ROWS_PER_YIELD rows the reader returned.
+        assert ticks - start == 2
+        assert rows.done_streaming is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize('cancel', [False, True])
+    async def test_a_stop_during_a_yield_drops_the_rows_taken(self, cancel: bool) -> None:
+        rows, row_stream, _ = _row_stream_rows()
+        row_stream.batches = [[b'1'] * 2 * _ROWS_PER_YIELD]
+        task = rows.execute()
+        await asyncio.sleep(0)
+        if cancel:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            await rows.aclose()
+            # The read in flight still returns its row, as it did when each row was requested.
+            assert await asyncio.wait_for(task, 5) == [1] * _ROWS_PER_YIELD
+            with pytest.raises(StopAsyncIteration):
+                await rows.__anext__()
+        assert not _executor_of(rows)._items
+        assert row_stream.cancel_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_a_read_waiting_when_the_stream_is_closed_leaves_nothing_taken(self) -> None:
+        rows, row_stream, _ = _row_stream_rows()
+        task = asyncio.ensure_future(rows.__anext__())
+        await _until_requested(row_stream)
+        await rows.aclose()
+        # The binding answers a request it cancelled with None.
+        row_stream.answer_from_a_core_thread(None)
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(task, 5)
+        assert not _executor_of(rows)._items
 
     @pytest.mark.asyncio
     async def test_the_final_item_ends_the_iteration(self) -> None:

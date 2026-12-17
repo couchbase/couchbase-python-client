@@ -94,6 +94,9 @@ class ConversationalQueryUnitTests:
             self, give_up: str, monkeypatch: pytest.MonkeyPatch) -> None:
         class Unanswered(RowStream):
             # Holds the request for its first item, as the core does until Query answers.
+            def take_rows(self, timeout: float) -> None:
+                return None
+
             def request_row(self, callback: Any) -> None:
                 self.pending = callback
                 requested.set()
