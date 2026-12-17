@@ -206,7 +206,8 @@ class ClassicStreamingExecutorUnitTests:
                                             obs_handler=cast(ObservableRequestHandler, handler))
         executor.submit()
         assert connection.calls == [{'statement': 'q', 'wrapper_span_name': 'wrapper'}]
-        assert handler.http_spans == [{'statement': 'q', 'parent_span': parent, 'use_now_as_start_time': True}]
+        assert handler.http_spans == [{'statement': 'q', 'parent_span': parent, 'use_now_as_start_time': True,
+                                       'request_tracer_only': False}]
 
     def test_submit_without_a_handler_sends_the_arguments_alone(self) -> None:
         executor, _, connection = _executor([], {'statement': 'q', 'span': 's'})

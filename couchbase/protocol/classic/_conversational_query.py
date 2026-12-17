@@ -28,7 +28,6 @@ differ only in how they send.
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import json
 import math
 from collections.abc import (Callable,
@@ -38,14 +37,11 @@ from datetime import timedelta
 from typing import (TYPE_CHECKING,
                     Any,
                     Literal,
-                    NamedTuple,
-                    cast)
+                    NamedTuple)
 
 from couchbase.common._observability import (LegacySpanProtocol,
-                                             NoOpTracer,
                                              ObservableRequestHandler,
-                                             RequestSpanProtocol,
-                                             WrappedTracer)
+                                             RequestSpanProtocol)
 from couchbase.common._operations import Op
 from couchbase.common._option_diagnostics import OptionsBlock, check_options
 from couchbase.common._option_spec import _PROMPT_QUERY_KEYS, RAW
@@ -74,7 +70,6 @@ if TYPE_CHECKING:
 
     from acouchbase.protocol.classic._cluster_impl import AsyncClusterImpl
     from couchbase.common._observability.handler import OpAttributeOptions
-    from couchbase.common._observability.observability_types import TracerProtocol
     from couchbase.common.options import (ConversationalAskOptions,
                                           ConversationalAttachChatOptions,
                                           ConversationalBeginChatOptions,
@@ -321,6 +316,10 @@ class _ConversationalStreamSpec(ClassicStreamSpec[Any, Any]):
     CXXCBC-1172).  The CQ exception tests depend on that, so rerun them when the core pin moves.
     """
 
+    # Conversational Query supports only the request tracer APIs, as range scan does, so a legacy tracer gets no
+    # span for it.  Its metrics are unaffected.
+    request_tracer_only = True
+
     def __init__(self, request: Request, serializer: Serializer) -> None:
         self._request = request
         self._serializer = serializer
@@ -351,13 +350,7 @@ class ConversationalQueryBase:
 
     def __init__(self, cluster: ClusterImpl | AsyncClusterImpl) -> None:
         self._adapter = cluster.client_adapter
-        instruments = cluster.observability_instruments
-        if instruments.tracer.is_legacy:
-            # Conversational Query supports only the RequestTracer APIs, as range scan does, so a legacy tracer gets
-            # no span for it.  Its metrics are unaffected.
-            no_op = WrappedTracer(cast('TracerProtocol', NoOpTracer()), False)
-            instruments = dataclasses.replace(instruments, tracer=no_op, _cached_noop_tracer_impl=None)
-        self._instruments = instruments
+        self._instruments = cluster.observability_instruments
         self._serializer = cluster.default_serializer
         self._query_timeout = cluster.streaming_timeouts['query_timeout']
         self.mode = cluster.cluster_settings.option_validation
@@ -422,37 +415,27 @@ class ConversationalQueryBase:
     def _lifecycle_kwargs(self, request: Request, obs: ObservableRequestHandler) -> dict[str, Any]:
         """A lifecycle operation's binding arguments, with its span started, as a management operation's."""
         kwargs = dict(request.params)
-        obs.create_http_span(parent_span=kwargs.pop('parent_span', None))
+        obs.create_http_span(parent_span=kwargs.pop('parent_span', None), request_tracer_only=True)
         kwargs['wrapper_span_name'] = obs.wrapper_span_name
         return kwargs
 
     @staticmethod
-    def _finish(op: Op,
+    def _finish(obs: ObservableRequestHandler,
                 ret: Any,
                 on_result: Callable[[Op, _LifecycleResult], None] | None) -> _LifecycleResult:
         """The lifecycle result, after ``on_result`` has seen it; its error raised, if it has one."""
+        # pycbc_result and pycbc_exception have a core_span member
+        if hasattr(ret, 'core_span'):
+            obs.process_core_span(ret.core_span)
         if isinstance(ret, PycbcCoreException):
             # The binding could not build the result.
             raise ErrorMapper.build_exception(ret)
         raw: _LifecycleResult = ret.raw_result
         if on_result is not None:
-            on_result(op, raw)
+            on_result(obs.op, raw)
         if 'error' in raw:
             raise ErrorMapper.build_exception(raw['error'])
         return raw
-
-    @staticmethod
-    def _end_span(obs: ObservableRequestHandler, ret: Any, exc: BaseException | None) -> None:
-        """End a lifecycle operation's span and meter once, with its error.  The span goes first, as in ``__exit__``:
-        the core span gives the cluster labels the meter reads.
-        """
-        core_span = getattr(ret, 'core_span', None)
-        if core_span is None:
-            # The binding raised or could not build the result.
-            obs.__exit__(type(exc) if exc is not None else None, exc, None)
-        else:
-            obs.process_core_span(core_span, exc_val=exc)
-            obs.process_meter_end(exc)
 
     def _spec(self, request: Request) -> _ConversationalStreamSpec:
         return _ConversationalStreamSpec(request, self._serializer)
@@ -543,18 +526,10 @@ class ConversationalQueryImpl(ConversationalQueryBase):
 
     def send(self, request: Request, on_result: Callable[[Op, _LifecycleResult], None] | None) -> _LifecycleResult:
         """A lifecycle operation's result."""
-        obs = ObservableRequestHandler(request.op, self._instruments)
-        ret: Any = None
-        exc: BaseException | None = None
-        try:
+        with ObservableRequestHandler(request.op, self._instruments) as obs:
             kwargs = self._lifecycle_kwargs(request, obs)
             ret = getattr(self._connection(), f'pycbc_{request.op.value}')(**kwargs)
-            return self._finish(request.op, ret, on_result)
-        except BaseException as ex:
-            exc = ex
-            raise
-        finally:
-            self._end_span(obs, ret, exc)
+            return self._finish(obs, ret, on_result)
 
     def stream(self, request: Request) -> ConversationalResult:
         """A query or an ask, returned at its first row, or at its end if it has none.  So an error before the

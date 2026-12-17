@@ -259,8 +259,8 @@ class ObservableRequestHandler:
         self._meter_impl.add_kv_attributes(collection_details)
         self._tracer_impl.create_kv_span(collection_details, parent_span=parent_span)
 
-    def create_http_span(self, **options: Unpack[OpAttributeOptions]) -> None:
-        self._tracer_impl.create_http_span(**options)
+    def create_http_span(self, request_tracer_only: bool = False, **options: Unpack[OpAttributeOptions]) -> None:
+        self._tracer_impl.create_http_span(request_tracer_only=request_tracer_only, **options)
         self._meter_impl.add_http_attributes(**options)
 
     def maybe_add_encoding_span(self, encoding_fn: Callable[..., tuple[bytes, int]]) -> tuple[bytes, int]:
@@ -470,7 +470,7 @@ class ObservableRequestHandlerNoOpTracerImpl:
                              parent_span: SpanProtocol | WrappedSpan | None = None) -> None:
         pass
 
-    def create_http_span(self, **options: Unpack[OpAttributeOptions]) -> None:
+    def create_http_span(self, request_tracer_only: bool = False, **options: Unpack[OpAttributeOptions]) -> None:
         pass
 
     def maybe_add_encoding_span(self, encoding_fn: Callable[..., tuple[bytes, int]]) -> tuple[bytes, int]:
@@ -669,7 +669,10 @@ class ObservableRequestHandlerTracerImpl:
                              parent_span: SpanProtocol | WrappedSpan | None = None) -> None:
         self._create_wrapped_span(collection_details=collection_details, parent_span=parent_span)
 
-    def create_http_span(self, **options: Unpack[OpAttributeOptions]) -> None:
+    def create_http_span(self, request_tracer_only: bool = False, **options: Unpack[OpAttributeOptions]) -> None:
+        if request_tracer_only and self.is_legacy:
+            # The operation supports only the request tracer APIs, so a legacy tracer gets no span.
+            return
         self._create_wrapped_span(**options)
 
     def maybe_add_encoding_span(self, encoding_fn: Callable[..., tuple[bytes, int]]) -> tuple[bytes, int]:
@@ -942,7 +945,7 @@ class WrappedSpan:
     def record_exception(self, exc: BaseException, with_context: bool = True) -> None:
         """Mark the span failed, with an `exception` event describing `exc` as OpenTelemetry's own would.
 
-        For Conversational Query, record only the exception type. Error messages and tracebacks can contain user data.
+        With ``with_context=False``, record only the exception type, without its message or traceback.
         """
         self.set_status(SpanStatusCode.ERROR)
         if not self._is_recording:

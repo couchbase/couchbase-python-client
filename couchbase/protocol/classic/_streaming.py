@@ -90,6 +90,9 @@ def next_core_row(streaming_result: Iterator[_T | PycbcCoreException | None],
 class ClassicStreamSpec(ABC, Generic[_RowT_co, _FinalMetadataT_co]):
     """What one service supplies to classic's executors: its call, its arguments, and its decodes."""
 
+    # Whether the operation supports only the request tracer APIs, so a legacy tracer gets no span for it.
+    request_tracer_only = False
+
     @abstractmethod
     def binding_call(self, connection: pycbc_connection) -> Callable[..., pycbc_streamed_result[Any]]:
         """The binding method that starts this service's stream."""
@@ -156,7 +159,7 @@ class ClassicStream(Generic[RowT, FinalMetadataT]):
             attrs = self._spec.span_attributes(kwargs)
             attrs['parent_span'] = ObservableRequestHandler.maybe_get_parent_span(span=span, parent_span=parent_span)
             attrs['use_now_as_start_time'] = True
-            self._obs_handler.create_http_span(**attrs)
+            self._obs_handler.create_http_span(request_tracer_only=self._spec.request_tracer_only, **attrs)
 
         if self._row_stream_call is None:
             streaming_timeout = kwargs.get('timeout', self._streaming_timeout)

@@ -80,21 +80,13 @@ class AsyncConversationalQueryImpl(ConversationalQueryBase):
                    request: Request,
                    on_result: Callable[[Op, _LifecycleResult], None] | None) -> _LifecycleResult:
         """A lifecycle operation's result."""
-        obs = ObservableRequestHandler(request.op, self._instruments)
-        ret: Any = None
-        exc: BaseException | None = None
-        try:
+        async with ObservableRequestHandler(request.op, self._instruments) as obs:
             kwargs = self._lifecycle_kwargs(request, obs)
             ft: Future[Any] = self._loop.create_future()
             kwargs['callback'] = lambda ret: self._loop.call_soon_threadsafe(_set_result, ft, ret)
             getattr(self._connection(), f'pycbc_{request.op.value}')(**kwargs)
             ret = await ft
-            return self._finish(request.op, ret, on_result)
-        except BaseException as ex:
-            exc = ex
-            raise
-        finally:
-            self._end_span(obs, ret, exc)
+            return self._finish(obs, ret, on_result)
 
     async def stream(self, request: Request) -> AsyncConversationalResult:
         """A query or an ask, returned at its first row, or at its end if it has none.  So an error before the

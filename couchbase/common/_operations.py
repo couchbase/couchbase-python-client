@@ -48,6 +48,8 @@ class OpKind(Enum):
     Datastructure = 'datastructure'
     # a request whose rows are streamed back
     Streaming = 'streaming'
+    # a request to a service that is answered with one result
+    Request = 'request'
     # a request to a management service, or a composite of them
     Management = 'management'
     # connection lifecycle and health, not traced
@@ -179,29 +181,29 @@ class Op(Enum):
     AnalyticsQuery = ('analytics_query', 'analytics_query', OpKind.Streaming, ServiceType.Analytics, False)
     Query = ('query', 'query', OpKind.Streaming, ServiceType.Query, False)
     ConversationalQuery = ('conversational_query', 'conversational_query', OpKind.Streaming, ServiceType.Query, False)
-    ConversationalQueryBeginChat = ('conversational_query_begin_chat',
-                                    'conversational_query_begin_chat',
-                                    OpKind.Streaming,
-                                    ServiceType.Query,
-                                    False)
     ConversationalQueryAsk = ('conversational_query_ask',
                               'conversational_query_ask',
                               OpKind.Streaming,
                               ServiceType.Query,
                               False)
+    ConversationalQueryBeginChat = ('conversational_query_begin_chat',
+                                    'conversational_query_begin_chat',
+                                    OpKind.Request,
+                                    ServiceType.Query,
+                                    False)
     ConversationalQueryPause = ('conversational_query_pause',
                                 'conversational_query_pause',
-                                OpKind.Streaming,
+                                OpKind.Request,
                                 ServiceType.Query,
                                 False)
     ConversationalQueryResume = ('conversational_query_resume',
                                  'conversational_query_resume',
-                                 OpKind.Streaming,
+                                 OpKind.Request,
                                  ServiceType.Query,
                                  False)
     ConversationalQueryEnd = ('conversational_query_end',
                               'conversational_query_end',
-                              OpKind.Streaming,
+                              OpKind.Request,
                               ServiceType.Query,
                               False)
     SearchQuery = ('search_query', 'search_query', OpKind.Streaming, ServiceType.Search, True)

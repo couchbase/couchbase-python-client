@@ -128,7 +128,7 @@ class ClassicBindingsUnitTests:
         assert calls, f'{op} has no binding call'
         for call in calls:
             assert hasattr(pycbc_connection, f'pycbc_{call}'), f'{op} names {call!r}, not a binding call'
-        if op.kind not in (OpKind.KeyValue, OpKind.KeyValueMulti, OpKind.Streaming):
+        if op.kind not in (OpKind.KeyValue, OpKind.KeyValueMulti, OpKind.Streaming, OpKind.Request):
             assert calls <= set(_binding_map().op_map), f'{op} names a call op_map does not hold'
 
     @pytest.mark.parametrize('op', [op for op in Op if op.kind in (OpKind.KeyValue, OpKind.KeyValueMulti)],

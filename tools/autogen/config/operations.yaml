@@ -32,6 +32,7 @@ kinds:
   KeyValueMulti: one KeyValue operation over many keys, metered per key
   Datastructure: a list, map, queue or set operation, built from KeyValue operations and metered as those
   Streaming: a request whose rows are streamed back
+  Request: a request to a service that is answered with one result
   Management: a request to a management service, or a composite of them
   Cluster: connection lifecycle and health, not traced
 
@@ -143,8 +144,13 @@ groups:
     ops:
       Query: {}
       ConversationalQuery: {}
-      ConversationalQueryBeginChat: {}
       ConversationalQueryAsk: {}
+
+  - kind: Request
+    service: Query
+    span: name
+    ops:
+      ConversationalQueryBeginChat: {}
       ConversationalQueryPause: {}
       ConversationalQueryResume: {}
       ConversationalQueryEnd: {}
