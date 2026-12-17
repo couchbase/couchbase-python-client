@@ -27,8 +27,8 @@ from typing import (TYPE_CHECKING,
                     Protocol)
 
 if TYPE_CHECKING:
-    from couchbase.common.conversational_query import (AsyncConversationalResult,
-                                                       ConversationalKeyspace,
+    from acouchbase.result import AsyncConversationalResult
+    from couchbase.common.conversational_query import (ConversationalKeyspace,
                                                        ConversationalMetaData,
                                                        ConversationalQueryChatHandle)
     from couchbase.common.options import (ConversationalAskOptions,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
                                           ConversationalPauseOptions,
                                           ConversationalQueryOptions,
                                           ConversationalResumeOptions)
-    from couchbase.conversational_query import ConversationalResult
+    from couchbase.result import ConversationalResult
 
 
 class ChatInterface(Protocol):

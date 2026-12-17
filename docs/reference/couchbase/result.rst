@@ -19,6 +19,10 @@ Results
 .. autoclass:: ContentSubdocProxy
    :members:
 
+.. autoclass:: ConversationalResult
+   :members:
+   :inherited-members:
+
 .. autoclass:: CounterResult
    :members:
 

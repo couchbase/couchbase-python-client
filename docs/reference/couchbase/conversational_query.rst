@@ -28,9 +28,9 @@ Conversational Query
 .. autoclass:: ConversationalQueryChatHandle
    :members:
 
-.. autoclass:: ConversationalResult
-   :members:
-   :inherited-members:
-
 .. autoclass:: ConversationalTokenUsage
    :members:
+
+This module also publishes these, described where they are first documented:
+
+* :py:obj:`couchbase.result.ConversationalResult`

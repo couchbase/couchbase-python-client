@@ -619,6 +619,7 @@ modules:
     docs: true
     public:
       - AsyncAnalyticsResult
+      - AsyncConversationalResult
       - AsyncQueryResult
       - AsyncScanResultIterable
       - AsyncSearchResult
@@ -949,7 +950,6 @@ modules:
     compat: {}
   couchbase.common.conversational_query:
     public:
-      - AsyncConversationalResult
       - ConversationalKeyspace
       - ConversationalMetaData
       - ConversationalModelCredential
@@ -2373,6 +2373,7 @@ modules:
       - ClusterInfoResult
       - ContentProxy
       - ContentSubdocProxy
+      - ConversationalResult
       - CounterResult
       - DiagnosticsResult
       - ExistsResult

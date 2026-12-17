@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 __all__ = [
-    'AsyncConversationalResult',
     'ConversationalKeyspace',
     'ConversationalMetaData',
     'ConversationalModelCredential',
@@ -29,20 +28,15 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from couchbase.common._utils import fields_repr, redacted
 from couchbase.common.exceptions import InvalidArgumentException
 from couchbase.common.n1ql import QueryMetaData, _QueryMetaDataRecord
 
 if TYPE_CHECKING:
-    import asyncio
-
     from acouchbase.collection import AsyncCollection
     from couchbase.collection import Collection
-    from couchbase.common._streaming import AsyncRowIterator, RowIterator
-
-    _ResultRows = RowIterator[Any, 'ConversationalMetaData'] | AsyncRowIterator[Any, 'ConversationalMetaData']
 
 
 class ConversationalOutput(Enum):
@@ -237,66 +231,6 @@ class ConversationalMetaData(QueryMetaData):
 
     def __repr__(self) -> str:
         return f'{type(self).__name__}({asdict(self._record) | asdict(self._conversational)})'
-
-
-class _ConversationalQueryResult:
-    _rows: _ResultRows
-
-    def __init__(self, rows: _ResultRows, generated_statement: str | None) -> None:
-        self._rows = rows
-        self._generated_statement = generated_statement
-
-    def metadata(self) -> ConversationalMetaData | None:
-        """Get the metadata Query returned after the rows.
-
-        As for a query, it is ``None`` until every row has been read, even when there are none (for example with
-        ``execute=False``): read the rows first, with :meth:`execute` or by iterating.
-
-        Returns:
-            :class:`.ConversationalMetaData` | None: The metadata, or ``None`` until every row has been read.
-        """
-        return self._rows.final_metadata()
-
-    def generated_statement(self) -> str | None:
-        """Get the statement Query generated from the prompt.  Reading it does not need the rows to be read.
-
-        Returns:
-            str | None: The statement, if Query generated one.
-        """
-        return self._generated_statement
-
-    def __repr__(self) -> str:
-        return fields_repr(self, generated_statement=self._generated_statement, rows=self._rows)
-
-
-class AsyncConversationalResult(_ConversationalQueryResult):
-    """The result of a Conversational Query request, read as a query's is.
-
-    The request returns once Query has sent its first row, or its whole response if there are none.  By then the
-    generated statement is known, the rows stream as they are read with ``async for``, and the metadata follows the
-    last one.
-    """
-
-    _rows: AsyncRowIterator[Any, ConversationalMetaData]
-
-    def rows(self) -> AsyncRowIterator[Any, ConversationalMetaData]:
-        """The rows of the generated statement, if Query ran it.
-
-        Returns:
-            AsyncIterable: An async iterable over the rows, empty when the statement was not run.
-        """
-        return self.__aiter__()
-
-    def execute(self) -> asyncio.Task[list[Any]]:
-        """Read every row.
-
-        Returns:
-            asyncio.Task[list[Any]]: A task that resolves to the rows.
-        """
-        return self._rows.execute()
-
-    def __aiter__(self) -> AsyncRowIterator[Any, ConversationalMetaData]:
-        return self._rows.__aiter__()
 
 
 class ConversationalQueryChatHandle:

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 __all__ = [
     'AsyncAnalyticsResult',
+    'AsyncConversationalResult',
     'AsyncQueryResult',
     'AsyncScanResultIterable',
     'AsyncSearchResult',
@@ -77,6 +78,7 @@ from couchbase.common.result import (ClusterInfoResult,
                                      ScanResult,
                                      ValueResult)
 from couchbase.result import (_AnalyticsResult,
+                              _ConversationalQueryResult,
                               _QueryResult,
                               _ScanResultIterable,
                               _SearchResult,
@@ -85,6 +87,7 @@ from couchbase.result import (_AnalyticsResult,
 if TYPE_CHECKING:
     from couchbase.common._streaming import AsyncRowIterator
     from couchbase.common.analytics import AnalyticsMetaData
+    from couchbase.common.conversational_query import ConversationalMetaData
     from couchbase.common.n1ql import QueryMetaData
     from couchbase.common.search import SearchRow, _SearchFinalMetadata
     from couchbase.common.views import ViewMetaData, ViewRow
@@ -122,6 +125,28 @@ class AsyncQueryResult(_QueryResult[asyncio.Task[list[Any]]]):
 
     def __aiter__(self) -> AsyncRowIterator[Any, QueryMetaData]:
         return self._request.__aiter__()
+
+
+class AsyncConversationalResult(_ConversationalQueryResult[asyncio.Task[list[Any]]]):
+    """The result of a Conversational Query request, read as a query's is.
+
+    The request returns once Query has sent its first row, or its whole response if there are none.  By then the
+    generated statement is known, the rows stream as they are read with ``async for``, and the metadata follows the
+    last one.
+    """
+
+    _rows: AsyncRowIterator[Any, ConversationalMetaData]
+
+    def rows(self) -> AsyncRowIterator[Any, ConversationalMetaData]:
+        """The rows of the generated statement, if Query ran it.
+
+        Returns:
+            AsyncIterable: An async iterable over the rows, empty when the statement was not run.
+        """
+        return self.__aiter__()
+
+    def __aiter__(self) -> AsyncRowIterator[Any, ConversationalMetaData]:
+        return self._rows.__aiter__()
 
 
 class AsyncAnalyticsResult(_AnalyticsResult):

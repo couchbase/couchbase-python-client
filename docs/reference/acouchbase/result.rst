@@ -10,6 +10,10 @@ Results
    :members:
    :inherited-members:
 
+.. autoclass:: AsyncConversationalResult
+   :members:
+   :inherited-members:
+
 .. autoclass:: AsyncQueryResult
    :members:
    :inherited-members:

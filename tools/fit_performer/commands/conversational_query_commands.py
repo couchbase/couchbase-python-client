@@ -51,8 +51,8 @@ if TYPE_CHECKING:
     from couchbase.cluster import Cluster
     from couchbase.conversational_query import (ConversationalMetaData,
                                                 ConversationalQueryChat,
-                                                ConversationalResult,
                                                 ConversationalTokenUsage)
+    from couchbase.result import ConversationalResult
 
     from shared import collection_pb2 as collection_pb
     from shared import content_pb2 as content_pb

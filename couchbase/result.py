@@ -20,6 +20,7 @@ __all__ = [
     'ClusterInfoResult',
     'ContentProxy',
     'ContentSubdocProxy',
+    'ConversationalResult',
     'CounterResult',
     'DiagnosticsResult',
     'ExistsResult',
@@ -55,6 +56,7 @@ from typing import (TYPE_CHECKING,
                     TypeVar)
 
 from couchbase.common._supportability import Supportability
+from couchbase.common._utils import fields_repr
 from couchbase.common.result import ClusterInfoResult  # noqa: F401
 from couchbase.common.result import ContentProxy  # noqa: F401
 from couchbase.common.result import ContentSubdocProxy  # noqa: F401
@@ -84,6 +86,7 @@ from couchbase.common.result import ValueResult  # noqa: F401
 if TYPE_CHECKING:
     from couchbase.common._streaming import RowIterator
     from couchbase.common.analytics import AnalyticsMetaData
+    from couchbase.common.conversational_query import ConversationalMetaData
     from couchbase.common.n1ql import QueryMetaData
     from couchbase.common.search import (SearchFacetResult,
                                          SearchMetaData,
@@ -185,6 +188,64 @@ class QueryResult(_QueryResult[list[Any]]):
 
     def __iter__(self) -> RowIterator[Any, QueryMetaData]:
         return self._request.__iter__()
+
+
+class _ConversationalQueryResult(Generic[_ExecuteT]):
+    def __init__(self, rows: _Rows[_ExecuteT, ConversationalMetaData], generated_statement: str | None) -> None:
+        self._rows = rows
+        self._generated_statement = generated_statement
+
+    def execute(self) -> _ExecuteT:
+        """Read every row.
+
+        Returns:
+            list[Any]: The rows.  On the asyncio API, a task that resolves to them.
+        """
+        return self._rows.execute()
+
+    def metadata(self) -> ConversationalMetaData | None:
+        """Get the metadata Query returned after the rows.
+
+        As for a query, it is ``None`` until every row has been read, even when there are none (for example with
+        ``execute=False``): read the rows first, with :meth:`execute` or by iterating.
+
+        Returns:
+            :class:`~couchbase.conversational_query.ConversationalMetaData` | None: The metadata, or ``None`` until
+            every row has been read.
+        """
+        return self._rows.final_metadata()
+
+    def generated_statement(self) -> str | None:
+        """Get the statement Query generated from the prompt.  Reading it does not need the rows to be read.
+
+        Returns:
+            str | None: The statement, if Query generated one.
+        """
+        return self._generated_statement
+
+    def __repr__(self) -> str:
+        return fields_repr(self, generated_statement=self._generated_statement, rows=self._rows)
+
+
+class ConversationalResult(_ConversationalQueryResult[list[Any]]):
+    """The result of a Conversational Query request, read as a query's is.
+
+    The request returns once Query has sent its first row, or its whole response if there are none.  By then the
+    generated statement is known, the rows stream as they are iterated, and the metadata follows the last one.
+    """
+
+    _rows: RowIterator[Any, ConversationalMetaData]
+
+    def rows(self) -> RowIterator[Any, ConversationalMetaData]:
+        """The rows of the generated statement, if Query ran it.
+
+        Returns:
+            Iterable: An iterable over the rows, empty when the statement was not run.
+        """
+        return self.__iter__()
+
+    def __iter__(self) -> RowIterator[Any, ConversationalMetaData]:
+        return self._rows.__iter__()
 
 
 class _AnalyticsResult:

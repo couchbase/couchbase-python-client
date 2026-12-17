@@ -6,10 +6,6 @@ Conversational Query
 
 .. module:: acouchbase.conversational_query
 
-.. autoclass:: AsyncConversationalResult
-   :members:
-   :inherited-members:
-
 .. autoclass:: ConversationalQuery
    :members:
 
@@ -18,6 +14,7 @@ Conversational Query
 
 This module also publishes these, described where they are first documented:
 
+* :py:obj:`acouchbase.result.AsyncConversationalResult`
 * :py:obj:`couchbase.conversational_query.ConversationalKeyspace`
 * :py:obj:`couchbase.conversational_query.ConversationalMetaData`
 * :py:obj:`couchbase.conversational_query.ConversationalModelCredential`

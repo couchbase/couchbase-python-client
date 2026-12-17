@@ -29,7 +29,7 @@ __all__ = [
 
 from typing import TYPE_CHECKING
 
-from couchbase.common.conversational_query import AsyncConversationalResult  # noqa: F401
+from acouchbase.result import AsyncConversationalResult  # noqa: F401
 from couchbase.common.conversational_query import ConversationalKeyspace  # noqa: F401
 from couchbase.common.conversational_query import ConversationalMetaData  # noqa: F401
 from couchbase.common.conversational_query import ConversationalModelCredential  # noqa: F401
@@ -96,7 +96,7 @@ class ConversationalQuery:
                 :class:`~couchbase.options.ConversationalQueryOptions`
 
         Returns:
-            :class:`~acouchbase.conversational_query.AsyncConversationalResult`: The generated statement, then
+            :class:`~acouchbase.result.AsyncConversationalResult`: The generated statement, then
             its rows, read with ``async for`` if it ran.
 
         Raises:
@@ -197,7 +197,7 @@ class ConversationalQueryChat:
                 :class:`~couchbase.options.ConversationalAskOptions`
 
         Returns:
-            :class:`~acouchbase.conversational_query.AsyncConversationalResult`: The generated statement, then
+            :class:`~acouchbase.result.AsyncConversationalResult`: The generated statement, then
             its rows, read with ``async for`` if it ran.
 
         Raises:

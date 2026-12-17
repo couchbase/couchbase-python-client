@@ -57,13 +57,13 @@ from couchbase.common.conversational_query import (ConversationalKeyspace,
 from couchbase.common.exceptions import InternalSDKException, InvalidArgumentException
 from couchbase.common.option_enums import OptionValidationMode
 from couchbase.common.protocol import CouchbaseProtocol
-from couchbase.conversational_query import ConversationalResult
 from couchbase.protocol.classic._error_mapping import ErrorMapper
 from couchbase.protocol.classic._metadata import _query_metadata_from_core
 from couchbase.protocol.classic._n1ql import N1QLQuery
 from couchbase.protocol.classic._pycbc_core import pycbc_exception as PycbcCoreException
 from couchbase.protocol.classic._streaming import ClassicStreamingExecutor, ClassicStreamSpec
 from couchbase.protocol.classic._wire import forward_args
+from couchbase.result import ConversationalResult
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

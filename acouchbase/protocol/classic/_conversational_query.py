@@ -25,10 +25,11 @@ from typing import TYPE_CHECKING, Any
 
 from acouchbase.protocol.classic._client_adapter import _set_result
 from acouchbase.protocol.classic._streaming import ClassicAsyncStreamingExecutor
+from acouchbase.result import AsyncConversationalResult
 from couchbase.common._observability import ObservableRequestHandler
 from couchbase.common._operations import Op
 from couchbase.common._streaming import AsyncRowIterator
-from couchbase.common.conversational_query import AsyncConversationalResult, ConversationalKeyspace
+from couchbase.common.conversational_query import ConversationalKeyspace
 from couchbase.protocol.classic._conversational_query import (ChatBase,
                                                               ConversationalQueryBase,
                                                               Request,

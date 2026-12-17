@@ -27,7 +27,7 @@ __all__ = [
     'ConversationalTokenUsage',
 ]
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from couchbase.common.conversational_query import ConversationalKeyspace  # noqa: F401
 from couchbase.common.conversational_query import ConversationalMetaData  # noqa: F401
@@ -35,7 +35,7 @@ from couchbase.common.conversational_query import ConversationalModelCredential 
 from couchbase.common.conversational_query import ConversationalOutput  # noqa: F401
 from couchbase.common.conversational_query import ConversationalQueryChatHandle  # noqa: F401
 from couchbase.common.conversational_query import ConversationalTokenUsage  # noqa: F401
-from couchbase.common.conversational_query import _ConversationalQueryResult
+from couchbase.result import ConversationalResult  # noqa: F401
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -43,7 +43,6 @@ if TYPE_CHECKING:
     from typing_extensions import Unpack
 
     from couchbase.common._interfaces._conversational_query import ChatInterface, ConversationalQueryInterface
-    from couchbase.common._streaming import RowIterator
     from couchbase.common.options import (ConversationalAskOptions,
                                           ConversationalAskOptionsKwargs,
                                           ConversationalAttachChatOptions,
@@ -58,35 +57,6 @@ if TYPE_CHECKING:
                                           ConversationalQueryOptionsKwargs,
                                           ConversationalResumeOptions,
                                           ConversationalResumeOptionsKwargs)
-
-
-class ConversationalResult(_ConversationalQueryResult):
-    """The result of a Conversational Query request, read as a query's is.
-
-    The request returns once Query has sent its first row, or its whole response if there are none.  By then the
-    generated statement is known, the rows stream as they are iterated, and the metadata follows the last one.
-    """
-
-    _rows: RowIterator[Any, ConversationalMetaData]
-
-    def rows(self) -> RowIterator[Any, ConversationalMetaData]:
-        """The rows of the generated statement, if Query ran it.
-
-        Returns:
-            Iterable: An iterable over the rows, empty when the statement was not run.
-        """
-        return self.__iter__()
-
-    def execute(self) -> list[Any]:
-        """Read every row.
-
-        Returns:
-            list[Any]: The rows.
-        """
-        return self._rows.execute()
-
-    def __iter__(self) -> RowIterator[Any, ConversationalMetaData]:
-        return self._rows.__iter__()
 
 
 class ConversationalQuery:
@@ -126,7 +96,7 @@ class ConversationalQuery:
                 :class:`~couchbase.options.ConversationalQueryOptions`
 
         Returns:
-            :class:`~couchbase.conversational_query.ConversationalResult`: The generated statement, then its
+            :class:`~couchbase.result.ConversationalResult`: The generated statement, then its
             rows, read by iterating if it ran.
 
         Raises:
@@ -221,7 +191,7 @@ class ConversationalQueryChat:
                 :class:`~couchbase.options.ConversationalAskOptions`
 
         Returns:
-            :class:`~couchbase.conversational_query.ConversationalResult`: The generated statement, then its
+            :class:`~couchbase.result.ConversationalResult`: The generated statement, then its
             rows, read by iterating if it ran.
 
         Raises:
