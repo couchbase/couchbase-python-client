@@ -699,7 +699,7 @@ class QueryTestSuite(SuiteRequirements):
             await task
 
 
-# Many times the 64-row read-ahead, so a stream abandoned after a few rows has not reached its end.
+# Over twice the 256-row read-ahead, so a stream abandoned after a few rows has not reached its end.
 # 6.6 fails ARRAY_RANGE(0, 100000) with 5010 "Out of range evaluating ARRAY_RANGE()".
 ROW_STREAM_STATEMENT = 'SELECT RAW d FROM ARRAY_RANGE(0, 1000) AS d'
 # The server sends 500 rows before ABORT() fails the request.

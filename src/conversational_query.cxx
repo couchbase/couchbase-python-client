@@ -73,9 +73,9 @@ public:
   {
   }
 
-  void next_row(row_handler&& handler) override
+  void next_rows(std::size_t max_rows, rows_handler&& handler) override
   {
-    stream_.next_row(std::move(handler));
+    stream_.next_rows(max_rows, std::move(handler));
   }
 
   void cancel() override

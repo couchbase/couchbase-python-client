@@ -44,9 +44,9 @@ public:
   {
   }
 
-  void next_row(row_handler&& handler) override
+  void next_rows(std::size_t max_rows, rows_handler&& handler) override
   {
-    stream_.next_row(std::move(handler));
+    stream_.next_rows(max_rows, std::move(handler));
   }
 
   void cancel() override
@@ -112,7 +112,7 @@ query_stream_bridge::query_stream_bridge(
 
 query_stream_bridge::~query_stream_bridge()
 {
-  // The last owner can be an IO thread's next_row capture, which holds no GIL.
+  // The last owner can be an IO thread's next_rows capture, which holds no GIL.
   if (source_ != nullptr && !done_) {
     source_->cancel();
   }
@@ -387,32 +387,34 @@ query_stream_bridge::cancel(std::error_code reason)
   }
 }
 
-// mutex_ held. One next_row at a time, and none once the read-ahead is full.
+// mutex_ held. One pull at a time, and none unless the read-ahead has room for a full one.
 std::shared_ptr<row_source>
 query_stream_bridge::claim_pull_locked()
 {
   if (!attached_ || in_flight_ || ended_ || done_ || source_ == nullptr) {
     return nullptr;
   }
-  if (rows_.size() >= max_read_ahead_rows || rows_bytes_ >= max_read_ahead_bytes) {
+  if (rows_.size() + rows_per_pull > max_read_ahead_rows || rows_bytes_ >= max_read_ahead_bytes) {
     return nullptr;
   }
   in_flight_ = true;
   return source_;
 }
 
-// GIL not held. The handler may run on this thread before next_row returns.
+// GIL not held. The handler may run on this thread before next_rows returns.
 void
 query_stream_bridge::pull(std::shared_ptr<row_source> source)
 {
-  source->next_row([self = shared_from_this()](std::optional<std::string> row, std::error_code ec) {
-    self->on_row(std::move(row), ec);
-  });
+  source->next_rows(rows_per_pull,
+                    [self = shared_from_this()](std::vector<std::string> rows, std::error_code ec) {
+                      self->on_rows(std::move(rows), ec);
+                    });
 }
 
-// GIL not held. A row with no reader waiting is buffered without taking the GIL.
+// GIL not held. No rows means the end. A waiting reader gets the first row; the rest, and every row
+// when no reader waits, are buffered without taking the GIL.
 void
-query_stream_bridge::on_row(std::optional<std::string> row, std::error_code ec)
+query_stream_bridge::on_rows(std::vector<std::string> rows, std::error_code ec)
 {
   std::shared_ptr<row_source> to_pull;
   PyObject* callback = nullptr;
@@ -425,19 +427,19 @@ query_stream_bridge::on_row(std::optional<std::string> row, std::error_code ec)
     }
     // Taken now, so a row the next pull returns inline is buffered rather than delivered.
     callback = std::exchange(callback_, nullptr);
-    if (!row.has_value()) {
+    if (rows.empty()) {
       ended_ = true;
       end_ec_ = ec;
     } else {
-      if (callback == nullptr) {
-        rows_bytes_ += row->size();
-        rows_.push_back(std::move(row.value()));
+      for (std::size_t i = callback != nullptr ? 1 : 0; i < rows.size(); ++i) {
+        rows_bytes_ += rows[i].size();
+        rows_.push_back(std::move(rows[i]));
       }
       to_pull = claim_pull_locked();
     }
   }
   // Pulled before the GIL handoff, so the core reads on while the reader takes this row.
-  // Outside the lock: next_row may call back into on_row on this thread.
+  // Outside the lock: next_rows may call back into on_rows on this thread.
   if (callback == nullptr) {
     // A sync reader waits in take_rows, so this thread never needs the GIL for it.
     ready_.notify_all();
@@ -453,8 +455,8 @@ query_stream_bridge::on_row(std::optional<std::string> row, std::error_code ec)
   PyObject* item = nullptr;
   std::shared_ptr<row_source> terminal;
   std::error_code terminal_ec;
-  if (row.has_value()) {
-    item = row_to_bytes(row.value());
+  if (!rows.empty()) {
+    item = row_to_bytes(rows.front());
   } else {
     const std::scoped_lock lock{ mutex_ };
     if (done_) {

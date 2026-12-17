@@ -31,6 +31,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace pycbc
 {
@@ -39,13 +40,13 @@ namespace pycbc
 class row_source
 {
 public:
-  using row_handler =
-    couchbase::core::utils::movable_function<void(std::optional<std::string>, std::error_code)>;
+  using rows_handler =
+    couchbase::core::utils::movable_function<void(std::vector<std::string>, std::error_code)>;
 
   virtual ~row_source() = default;
 
-  // GIL not held. As the core's next_row; the handler may run before this returns.
-  virtual void next_row(row_handler&& handler) = 0;
+  // GIL not held. As the core's next_rows; the handler may run before this returns.
+  virtual void next_rows(std::size_t max_rows, rows_handler&& handler) = 0;
   // GIL not held.
   virtual void cancel() = 0;
   // GIL held. The error for ec, or the result holding the final metadata if ec is clear.
@@ -93,14 +94,17 @@ public:
   void cancel(std::error_code reason = {});
 
 private:
-  static constexpr std::size_t max_read_ahead_rows = 64;
+  // Up to this many rows a core pull, so the core is not scheduled once per row.
+  static constexpr std::size_t rows_per_pull = 16;
+  // Room for several pulls, so the core keeps reading while a fast reader drains the rows.
+  static constexpr std::size_t max_read_ahead_rows = 256;
   static constexpr std::size_t max_read_ahead_bytes = 1024 * 1024;
 
-  // mutex_ held. Claims the next next_row call if the read-ahead has room for it.
+  // mutex_ held. Claims the next pull if the read-ahead has room for all the rows it can return.
   std::shared_ptr<row_source> claim_pull_locked();
   // GIL not held.
   void pull(std::shared_ptr<row_source> source);
-  void on_row(std::optional<std::string> row, std::error_code ec);
+  void on_rows(std::vector<std::string> rows, std::error_code ec);
   // mutex_ held. Whether take_rows has something to return.
   bool has_item_locked() const;
   // mutex_ held. Marks the stream done and hands back its source and result, so the terminal item
